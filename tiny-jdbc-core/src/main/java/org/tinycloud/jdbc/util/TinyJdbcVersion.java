@@ -1,7 +1,5 @@
 package org.tinycloud.jdbc.util;
 
-import org.tinycloud.jdbc.exception.TinyJdbcException;
-
 import java.io.File;
 import java.io.IOException;
 import java.net.JarURLConnection;
@@ -54,12 +52,18 @@ public class TinyJdbcVersion {
                     return getImplementationVersion(jarFile);
                 }
             } else {
-                try (JarFile jarFile = new JarFile(new File(codeSourceLocation.toURI()))) {
+                File file = new File(codeSourceLocation.toURI());
+                // IDE / Maven reactor 中依赖是 target/classes 目录，不是 jar；版本号未知即可，不能阻断启动
+                if (file.isDirectory()) {
+                    return null;
+                }
+                try (JarFile jarFile = new JarFile(file)) {
                     return getImplementationVersion(jarFile);
                 }
             }
         } catch (Exception e) {
-            throw new TinyJdbcException("determineSpringBootVersion failed: ", e);
+            // 版本号仅用于 banner 展示，读取失败不应让应用启动失败
+            return null;
         }
     }
 
