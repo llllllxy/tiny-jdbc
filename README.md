@@ -10,6 +10,8 @@
 ### 文档导航
 
 - [快速开始](#2快速开始)：引入依赖、基础配置、实体与 DAO 定义。
+- [事务与批量边界](#事务与批量边界)：事务由业务层控制、批量返回值语义。
+- [示例工程](#示例工程)：Spring Boot 2.7 可运行示例（默认 H2，可切 MySQL）。
 - [多数据源与分页方言边界](#多数据源与分页方言边界)：路由 DataSource、事务内切库限制与方言识别规则。
 - [BaseDao CRUD 接口](#4basedao-crud接口说明)：实体、原生 SQL 与分页操作。
 - [条件构造器](#5条件构造器criteria)：`QueryCriteria` 与 `UpdateCriteria` 的使用方式。
@@ -67,6 +69,48 @@ tiny-jdbc:
   # MULTI_VALUE 模式下，单条多值 INSERT 一次携带的最大行数
   batch-insert-size: 1000
 ```
+
+#### 事务与批量边界
+
+- **框架不创建事务边界**：所有 CRUD 走同一个 `JdbcTemplate`，通过 Spring `DataSourceUtils` 参与业务层 `@Transactional`；不提供内部事务、不改变传播行为、不覆盖用户的事务管理器。
+- **`batchInsert` 无原子性保证**：分块循环执行（尤其 `MULTI_VALUE` 模式），中途失败会留下已提交的前几批。需要整批回滚时由业务层加 `@Transactional(rollbackFor = Exception.class)`。
+- **批量返回值是语句级影响行数**：`int[]` 来自 `JdbcTemplate.batchUpdate`，元素个数按实际执行的 SQL 语句数计算，不代表逐实体行数；部分驱动返回 `-2` 表示行数未知。不要用 `affected[i] == 1` 逐行判断成功。
+- **自增主键不回写**：`batchInsert` 下自增主键不会回填实体；非自增策略（`ASSIGN_ID` / `NANO_ID` / `ULID` 等）会在批量前逐实体生成并回写。
+
+#### 示例工程
+
+仓库中的 `tiny-jdbc-example` 是 Spring Boot 2.7 可运行示例，默认 H2 内存库（MySQL 兼容模式），`mvn test` 会启动上下文并覆盖全部示例能力：
+
+```bash
+mvn -pl tiny-jdbc-example -am test                                # 默认 H2，23 个测试（16 个基础用例 + 5 个进阶用例 + 2 个 Web 冒烟）
+mvn -pl tiny-jdbc-example -am test -Dspring.profiles.active=mysql # 用本地 MySQL 跑同一套用例
+mvn -pl tiny-jdbc-example -am install -DskipTests                 # 首次运行：先把依赖安装到本地仓库
+mvn -pl tiny-jdbc-example spring-boot:run                         # 启动应用（默认 H2，端口 8080）
+```
+
+MySQL 连接与建表脚本：
+- 配置在 `tiny-jdbc-example/src/main/resources/application-mysql.yml`，默认 `127.0.0.1:3306`、独立库 `tiny_jdbc_example`，账号密码从环境变量 `MYSQL_USER` / `MYSQL_PASSWORD` 读取（默认分别为 `root` 和空）；
+- 脚本 `db/init.sql` 会在启动时自动执行（`createDatabaseIfNotExist=true`），也可手动执行：`mysql -h127.0.0.1 -uroot -p < tiny-jdbc-example/src/main/resources/db/init.sql`。
+
+示例覆盖的能力：
+
+| 类别 | 内容 | 位置 |
+|---|---|---|
+| 基础 CRUD | `insert` / `insert(entity, ignoreNulls)` / `updateById` / `deleteById` / `selectById` / `selectByIds` / `selectByEntity` / `selectOne` / `selectAll` / `exists` / `count`、自增主键回写 | `UserService` |
+| ID 集合入参 | `selectByIds` / `deleteByIds` 直接传 `List` / `Set` / 可变参数 | `getByIdsAsSet()` / `deleteByIdsAsSet()` |
+| Criteria | 字符串版与 Lambda 版：`gte/in/between/like/orderByDesc`、嵌套 AND/OR、`whether` 可选条件、`GROUP BY` + `HAVING`、条件更新/删除、字段自增、count | `criteriaComplex()` / `groupByDeptWithHaving()` 等 |
+| 高级 Criteria | `notIn` / `notBetween` / `isNotNull` / 投影查询、嵌套 OR | `criteriaAdvanced()` / `criteriaProjection()` |
+| SQL 构造器 | 链式 select / insert / update / delete、Lambda 条件、`DISTINCT`、`limit`/`orderBy`、分页 | `sqlBuilder*()` |
+| SQL 构造器进阶 | `LEFT JOIN` / `UNION` / `EXISTS` 子查询、`FuncBuilder.count()` 聚合 | `sqlBuilderJoin()` / `sqlBuilderUnion()` / `sqlBuilderExists()` / `sqlBuilderCount()` |
+| 原生 SQL | `selectMap` / `selectSingleColumn` / `selectOneObject` / `paginateMap` / `update(sql, params)`、`JdbcTemplateHelper.selectMap` 分组统计与单值查询 | `selectMapRaw()` / `rawCount()` 等 |
+| 分页 | 按条件 / 实体 / 原生 SQL / SQL 构造器四种入口，`total`/`pages` | `page()` / `pageByEntity()` / `pageBySql()` / `sqlBuilderPage()` |
+| 批量 | `JDBC_BATCH` / `MULTI_VALUE` / 默认模式三种，均带 `@Transactional` | `batchInsert*()` |
+| 自定义 SPI | 自定义 ID 生成器、插入/更新/条件更新自动填充、`@Order` SQL 拦截器 | `config/` 包、`ExampleMetaObjectHandler` |
+| 手工获取 ID | 注入 `TinyJdbcRuntime` 取雪花 ID；`ObjectId` / UUID / NanoId / ULID | `nextSnowflakeId()` / `nextOtherIds()` |
+| 内置主键策略 | `ASSIGN_ID` / `UUID` / `OBJECT_ID` / `NANO_ID` / `ULID` 五种实体主键策略，插入即回写 | `SnowflakeIdUser` / `UuidIdUser` 等实体与 `insert*User()` |
+| 事务 | 业务层 `@Transactional` 提交与回滚两种示范，框架不创建事务边界 | `createWithAudit()` / `createWithAuditRollback()` |
+
+该模块已配置跳过 `maven-deploy-plugin` / `central-publishing` / `gpg` / `source` / `javadoc`，`mvn clean deploy` 不会把它发布到仓库。
 
 #### SQL 统计配置
 
@@ -342,8 +386,8 @@ public class UploadFile implements Serializable {
 | `int insert(String sql, Object... params);`                         | 根据提供的sql语句和提供的参数，执行插入                                                                                                        |
 | `int insert(T entity);`                                             | 插入entity里的数据，忽略entity里值为null的属性，如果主键策略为assignId、uuid、objectId或custom，那将在entity里返回自动生成的主键值                                    |
 | `int insert(T entity, boolean ignoreNulls);`                        | 插入entity里的数据，可选择是否忽略entity里值为null的属性，如果主键策略为assignId、uuid、objectId或custom，那将在entity里返回自动生成的主键值                               |
-| `int[] batchInsert(Collection<T> collection);`                      | 批量插入给定的实例集合，默认忽略 null 值，返回数组长度与集合长度相同，每个元素表示对应实例受影响的行数。注意：当忽略 null 值时，所有实例中非 null 的属性列必须一致，否则可能导致插入不正确。                      |
-| `int[] batchInsert(Collection<T> collection, boolean ignoreNulls);` | 批量插入给定的实例集合，可选择是否忽略 null 值，返回数组长度与集合长度相同，每个元素表示对应实例受影响的行数。注意：当 ignoreNulls 为 true 时，所有实例中非 null 的属性列必须一致，否则可能导致参数绑定错误或插入不正确。 |
+| `int[] batchInsert(Collection<T> collection);`                      | 批量插入给定的实例集合，默认忽略 null 值。返回的是**语句级影响行数**（来自 `JdbcTemplate.batchUpdate`），不等于逐行真实行数；部分驱动会返回 `-2`（未知）。注意：当忽略 null 值时，所有实例中非 null 的属性列必须一致，否则可能导致插入不正确。 |
+| `int[] batchInsert(Collection<T> collection, boolean ignoreNulls);` | 批量插入给定的实例集合，可选择是否忽略 null 值。返回值语义同上（**语句级影响行数 / 可能为 `-2`**），不是逐实体行数。批量插入没有框架内部事务边界，需要原子性时由业务层加 `@Transactional`。 |
 | `int[] batchInsert(Collection<T> collection, boolean ignoreNulls, BatchMode mode);` | 批量插入给定的实例集合，可选择是否忽略 null 值并指定批量模式（`JDBC_BATCH` / `MULTI_VALUE`）。`MULTI_VALUE` 将集合切块后生成单条多值 `INSERT ... VALUES (...),(...)`，减少网络往返与解析开销；`JDBC_BATCH` 走 `JdbcTemplate.batchUpdate`。批量插入下<b>自增主键不回写</b>到实体；非自增主键（`ASSIGN_ID` / `NANO_ID` / `ULID` 等）在批量前逐实体生成并回写。 |
 
 

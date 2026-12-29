@@ -13,6 +13,7 @@
         <module>tiny-jdbc-core</module>
         <module>tiny-jdbc-boot-starter</module>
         <module>tiny-jdbc-codegen</module>
+        <module>tiny-jdbc-example</module>
     </modules>
 
     <name>tiny-jdbc</name>
@@ -52,7 +53,7 @@
         <maven.compiler.encoding>UTF-8</maven.compiler.encoding>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!--依赖版本-->
-        <springboot.version>2.7.14</springboot.version>
+        <springboot.version>2.7.18</springboot.version>
         <springframework.version>5.3.29</springframework.version>
         <p6spy.version>3.9.1</p6spy.version>
         <slf4j.version>1.7.36</slf4j.version>
@@ -101,6 +102,11 @@
             <dependency>
                 <groupId>top.lxyccc</groupId>
                 <artifactId>tiny-jdbc-core</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>top.lxyccc</groupId>
+                <artifactId>tiny-jdbc-boot-starter</artifactId>
                 <version>${revision}</version>
             </dependency>
         </dependencies>

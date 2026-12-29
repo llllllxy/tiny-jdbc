@@ -1,0 +1,14 @@
+spring:
+  profiles:
+    active: h2
+  application:
+    name: tiny-jdbc-example
+
+server:
+  port: 8080
+
+tiny-jdbc:
+  banner: true
+  sql-stat-enabled: true
+  sql-stat-result-enabled: false
+  batch-insert-mode: JDBC_BATCH
