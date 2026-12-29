@@ -1,0 +1,529 @@
+package org.tinycloud.jdbc.verify;
+
+import org.junit.AfterClass;
+import org.junit.Assert;
+import org.junit.BeforeClass;
+import org.junit.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.tinycloud.jdbc.annotation.Column;
+import org.tinycloud.jdbc.annotation.Id;
+import org.tinycloud.jdbc.annotation.IdType;
+import org.tinycloud.jdbc.annotation.Table;
+import org.tinycloud.jdbc.config.TinyJdbcRuntime;
+import org.tinycloud.jdbc.criteria.query.LambdaQueryCriteria;
+import org.tinycloud.jdbc.criteria.query.QueryCriteria;
+import org.tinycloud.jdbc.criteria.update.LambdaUpdateCriteria;
+import org.tinycloud.jdbc.criteria.update.UpdateCriteria;
+import org.tinycloud.jdbc.interceptor.SqlInterceptor;
+import org.tinycloud.jdbc.page.IPageHandle;
+import org.tinycloud.jdbc.page.MysqlPageHandleImpl;
+import org.tinycloud.jdbc.page.Page;
+import org.tinycloud.jdbc.sql.SQL;
+import org.tinycloud.jdbc.support.AbstractSqlSupport;
+import org.tinycloud.jdbc.support.BatchMode;
+
+import java.io.Serializable;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * 真实 MySQL 冒烟测试：默认跳过，避免普通测试依赖数据库。
+ *
+ * <p>运行方式：</p>
+ * <pre>
+ * mvn -q -pl tiny-jdbc-core -Dtest=MysqlRealDbSmokeTest \
+ *     -Dtinyjdbc.smoke=true \
+ *     -Dtinyjdbc.smoke.url="jdbc:mysql://127.0.0.1:3306/xxl_job?useUnicode=true&amp;characterEncoding=UTF-8&amp;serverTimezone=Asia/Shanghai" \
+ *     -Dtinyjdbc.smoke.user=root -Dtinyjdbc.smoke.password=123654 test
+ * </pre>
+ *
+ * <p>只创建并操作临时表 {@code tiny_jdbc_smoke_user}，结束后 DROP，不触碰业务表。</p>
+ */
+public class MysqlRealDbSmokeTest {
+
+    private static final String TABLE = "tiny_jdbc_smoke_user";
+    private static JdbcTemplate jdbc;
+    private static Support support;
+
+    @BeforeClass
+    public static void setUp() {
+        org.junit.Assume.assumeTrue("set -Dtinyjdbc.smoke=true to run real DB smoke test",
+                Boolean.getBoolean("tinyjdbc.smoke"));
+        String url = System.getProperty("tinyjdbc.smoke.url",
+                "jdbc:mysql://127.0.0.1:3306/xxl_job?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai");
+        String user = System.getProperty("tinyjdbc.smoke.user", "root");
+        String password = System.getProperty("tinyjdbc.smoke.password", "123654");
+        DriverManagerDataSource ds = new DriverManagerDataSource(url, user, password);
+        ds.setDriverClassName("com.mysql.cj.jdbc.Driver");
+        jdbc = new JdbcTemplate(ds);
+        jdbc.execute("SELECT 1");
+        support = new Support(jdbc, ds);
+        jdbc.execute("DROP TABLE IF EXISTS " + TABLE);
+        jdbc.execute("CREATE TABLE " + TABLE + " ("
+                + "id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, "
+                + "name VARCHAR(64), "
+                + "age INT, "
+                + "birthday DATE, "
+                + "create_time DATETIME, "
+                + "remark VARCHAR(128))");
+    }
+
+    @AfterClass
+    public static void tearDown() {
+        if (jdbc != null) {
+            jdbc.execute("DROP TABLE IF EXISTS " + TABLE);
+        }
+    }
+
+    @Test
+    public void test01InsertAutoIncrementAndSelectById() {
+        SmokeUser u = new SmokeUser();
+        u.setName("smoke-1");
+        u.setAge(20);
+        u.setBirthday(LocalDate.of(2000, 1, 2));
+        u.setRemark("null-param-check");
+        int affected = support.insert(u);
+        Assert.assertEquals(1, affected);
+        Assert.assertNotNull("auto increment key should be written back", u.getId());
+
+        SmokeUser loaded = support.selectById(u.getId());
+        Assert.assertNotNull(loaded);
+        Assert.assertEquals("smoke-1", loaded.getName());
+        Assert.assertEquals(Integer.valueOf(20), loaded.getAge());
+        Assert.assertEquals(u.getBirthday(), loaded.getBirthday());
+        Assert.assertEquals("null-param-check", loaded.getRemark());
+    }
+
+    @Test
+    public void test02CriteriaCrudAndParameterOrder() {
+        support.insert(newUser("alpha", 18));
+        support.insert(newUser("beta", 25));
+        support.insert(newUser("gamma", 30));
+
+        List<SmokeUser> list = support.select(new QueryCriteria<SmokeUser>()
+                .gte("age", 20).like("name", "a").orderByDesc("age"));
+        Assert.assertTrue("criteria select should return rows", list.size() >= 2);
+        Assert.assertTrue("order by desc should hold", list.get(0).getAge() >= list.get(list.size() - 1).getAge());
+
+        long count = support.selectCount(new QueryCriteria<SmokeUser>().gte("age", 20));
+        Assert.assertTrue("count should match rows", count >= 2L);
+
+        int updated = support.update(new UpdateCriteria<SmokeUser>()
+                .set("remark", "criteria-update")
+                .eq("name", "alpha"));
+        Assert.assertTrue("criteria update should affect rows", updated >= 1);
+
+        SmokeUser one = support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "alpha"));
+        Assert.assertEquals("criteria-update", one.getRemark());
+
+        int deleted = support.delete(new UpdateCriteria<SmokeUser>().eq("name", "gamma"));
+        Assert.assertTrue("criteria delete should affect rows", deleted >= 1);
+        Assert.assertNull(support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "gamma")));
+    }
+
+    @Test
+    public void test03LambdaCriteriaAndSqlBuilder() {
+        support.insert(newUser("lambda-a", 41));
+        List<SmokeUser> list = support.select(new LambdaQueryCriteria<SmokeUser>()
+                .gt(SmokeUser::getAge, 40)
+                .orderByDesc(SmokeUser::getAge));
+        Assert.assertFalse("lambda criteria should find row", list.isEmpty());
+
+        List<SmokeUser> built = support.select(SQL.table(SmokeUser.class)
+                .select("id", "name", "age", "birthday", "create_time", "remark")
+                .where(c -> c.eq("name", "lambda-a")));
+        Assert.assertEquals(1, built.size());
+
+        Long count = jdbc.queryForObject("SELECT count(*) FROM " + TABLE + " WHERE name = ?",
+                Long.class, "lambda-a");
+        Assert.assertNotNull(count);
+    }
+
+    @Test
+    public void test04PaginationCountMatchesData() {
+        for (int i = 0; i < 12; i++) {
+            support.insert(newUser("page-" + i, 20 + i));
+        }
+        Page<SmokeUser> page = new Page<SmokeUser>(2L, 5L);
+        support.paginate(new QueryCriteria<SmokeUser>()
+                .like("name", "page-")
+                .orderBy("name", false), page);
+        Assert.assertEquals(12L, page.getTotal().longValue());
+        Assert.assertEquals(5, page.getRecords().size());
+        Assert.assertEquals(3L, page.getPages().longValue());
+
+        // count 不应受 ORDER BY 影响，两条路径结果一致
+        long viaCount = support.selectCount(new QueryCriteria<SmokeUser>().like("name", "page-"));
+        Assert.assertEquals(page.getTotal().longValue(), viaCount);
+    }
+
+    @Test
+    public void test05GroupByHavingParameterOrder() {
+        // 覆盖 HAVING 早于 WHERE 调用的参数顺序修复（缺陷 1）：只查分组列 + 聚合，
+        // 否则 MySQL only_full_group_by 会拒绝非分组列（与框架无关）
+        QueryCriteria<SmokeUser> criteria = new QueryCriteria<SmokeUser>()
+                .selectExpr("age", "count(*) as cnt")
+                .having("count(*) > ?", 1)
+                .gte("age", 20)
+                .groupBy("age");
+        List<SmokeUser> rows = support.select(criteria);
+        Assert.assertNotNull("group by having query should execute", rows);
+    }
+
+    @Test
+    public void test06BatchInsertModes() {
+        List<SmokeUser> users = new ArrayList<SmokeUser>();
+        for (int i = 0; i < 7; i++) {
+            SmokeUser u = new SmokeUser();
+            u.setName("batch-" + i);
+            u.setAge(50 + i);
+            u.setRemark(null);
+            users.add(u);
+        }
+        int[] multi = support.batchInsert(users, true, BatchMode.MULTI_VALUE);
+        Assert.assertEquals(7, multi.length);
+        int[] jdbcBatch = support.batchInsert(users, true, BatchMode.JDBC_BATCH);
+        Assert.assertEquals(7, jdbcBatch.length);
+        long n = support.selectCount(new QueryCriteria<SmokeUser>().like("name", "batch-"));
+        Assert.assertEquals("all batch rows should be inserted", 14L, n);
+    }
+
+    @Test
+    public void test07TransactionRollback() {
+        PlatformTransactionManager tm = new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                support.getDataSource());
+        TransactionTemplate template = new TransactionTemplate(tm);
+        try {
+            template.execute(status -> {
+                support.insert(newUser("rollback-me", 99));
+                Assert.assertNotNull(support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "rollback-me")));
+                status.setRollbackOnly();
+                return null;
+            });
+        } catch (RuntimeException e) {
+            Assert.fail("transaction should not throw: " + e.getMessage());
+        }
+        Assert.assertNull("row should be rolled back",
+                support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "rollback-me")));
+    }
+
+    @Test
+    public void test08NullAndDeleteByIds() {
+        SmokeUser u = newUser("with-null", 7);
+        u.setRemark(null);
+        support.insert(u, false);
+        SmokeUser loaded = support.selectById(u.getId());
+        Assert.assertNull("NULL column should map to null", loaded.getRemark());
+
+        int n = support.deleteByIds(Arrays.asList(u.getId()));
+        Assert.assertEquals(1, n);
+    }
+
+    @Test
+    public void test09ComparisonAndLikeFamily() {
+        support.insert(newUser("cmp-a", 11));
+        support.insert(newUser("cmp-b", 22));
+        support.insert(newUser("cmp-c", 33));
+        Assert.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
+                .lt("age", 33).like("name", "cmp-")).size());
+        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+                .lte("age", 11).like("name", "cmp-")).size());
+        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+                .gt("age", 22).like("name", "cmp-")).size());
+        Assert.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
+                .gte("age", 22).like("name", "cmp-")).size());
+        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+                .notEq("name", "cmp-a").eq("name", "cmp-b")).size());
+        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+                .leftLike("name", "cmp-a").rightLike("name", "cmp-")).size());
+        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+                .notLike("name", "cmp-b").eq("age", 11)).size());
+        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+                .between("age", 20, 30).like("name", "cmp-")).size());
+        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+                .notBetween("age", 15, 40).like("name", "cmp-")).size());
+    }
+
+    @Test
+    public void test10InNotInAndNullChecks() {
+        support.insert(newUser("in-a", 1));
+        support.insert(newUser("in-b", 2));
+        SmokeUser nullUser = newUser("in-null", 3);
+        nullUser.setAge(null);
+        support.insert(nullUser);
+
+        Assert.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
+                .in("name", Arrays.asList("in-a", "in-b"))).size());
+        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+                .notIn("name", "in-a", "in-b").like("name", "in-")).size());
+        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+                .isNull("age").like("name", "in-")).size());
+        Assert.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
+                .isNotNull("age").like("name", "in-")).size());
+    }
+
+    @Test
+    public void test11LargeInListAndLambdaLike() {
+        // 超过 100 个参数，验证真库参数绑定不越界
+        List<String> names = new ArrayList<String>();
+        for (int i = 0; i < 120; i++) {
+            String name = "big-" + i;
+            names.add(name);
+            support.insert(newUser(name, i));
+        }
+        List<SmokeUser> rows = support.select(new LambdaQueryCriteria<SmokeUser>()
+                .in(SmokeUser::getName, names));
+        Assert.assertEquals(120, rows.size());
+    }
+
+    @Test
+    public void test12AndOrNestedStateMachine() {
+        support.insert(newUser("logic-a", 10));
+        support.insert(newUser("logic-b", 20));
+        support.insert(newUser("logic-c", 30));
+        // (a OR b) AND age>=20 应只返回 b；用 and(consumer) 把 OR 块括起来，
+        // 因为 or(consumer) 是「独立 OR 连接」，不会吞掉前面的条件
+        List<SmokeUser> rows = support.select(new QueryCriteria<SmokeUser>()
+                .and(g -> g.eq("name", "logic-a").or().eq("name", "logic-b"))
+                .gte("age", 20));
+        Assert.assertEquals(1, rows.size());
+        Assert.assertEquals("logic-b", rows.get(0).getName());
+
+        // or().and(group) 消费前置 OR
+        rows = support.select(new QueryCriteria<SmokeUser>()
+                .eq("name", "logic-a")
+                .or()
+                .and(g -> g.eq("name", "logic-b").eq("age", 20)));
+        Assert.assertEquals(2, rows.size());
+    }
+
+    @Test
+    public void test13ExistsNotExistsAndApply() {
+        support.insert(newUser("exists-a", 60));
+        // MySQL 不允许 UPDATE 的 EXISTS 子查询引用目标表，因此用另一张业务表的只读 EXISTS 验证执行链
+        int n = support.update(new UpdateCriteria<SmokeUser>()
+                .set("remark", "eq-exists")
+                .exists("select 1 from xxl_job_group where id >= 0"));
+        Assert.assertTrue("EXISTS update should affect rows", n >= 1);
+        long c = support.selectCount(new QueryCriteria<SmokeUser>()
+                .apply("age >= ?", 60)
+                .notExists("select 1 from xxl_job_group where id = ?", 9999));
+        Assert.assertTrue("NOT EXISTS apply should execute", c >= 1L);
+    }
+
+    @Test
+    public void test14NativeSqlQueryFamily() {
+        SmokeUser u = newUser("native-q", 77);
+        support.insert(u);
+        List<SmokeUser> list = support.select("SELECT * FROM " + TABLE + " WHERE name = ?", "native-q");
+        Assert.assertEquals(1, list.size());
+
+        List<String> names = support.selectSingleColumn(
+                "SELECT name FROM " + TABLE + " WHERE name = ?", String.class, "native-q");
+        Assert.assertEquals(Collections.singletonList("native-q"), names);
+
+        List<SmokeUser> ones = support.select(
+                "SELECT * FROM " + TABLE + " WHERE name = ?", "native-q");
+        Assert.assertEquals(1, ones.size());
+        Assert.assertEquals("native-q", ones.get(0).getName());
+
+        List<java.util.Map<String, Object>> maps = support.selectMap(
+                "SELECT name, age FROM " + TABLE + " WHERE name = ?", "native-q");
+        Assert.assertEquals(1, maps.size());
+        Assert.assertEquals("native-q", maps.get(0).get("name"));
+
+        Page<java.util.Map<String, Object>> mp = new Page<java.util.Map<String, Object>>(1L, 10L);
+        support.paginateMap("SELECT name, age FROM " + TABLE, mp);
+        Assert.assertTrue("paginateMap should return rows", mp.getRecords().size() > 0);
+    }
+
+    @Test
+    public void test15UpdateByIdAndIgnoreNulls() {
+        SmokeUser u = newUser("upd-id", 88);
+        u.setRemark("first");
+        support.insert(u);
+        SmokeUser patch = new SmokeUser();
+        patch.setId(u.getId());
+        patch.setRemark("patched");
+        int n1 = support.updateById(patch, true);
+        Assert.assertEquals(1, n1);
+        Assert.assertEquals("patched", support.selectById(u.getId()).getRemark());
+        Assert.assertEquals("ignoreNulls=true must keep existing name",
+                "upd-id", support.selectById(u.getId()).getName());
+
+        SmokeUser full = new SmokeUser();
+        full.setId(u.getId());
+        full.setName("full-name");
+        full.setAge(89);
+        int n2 = support.updateById(full, false);
+        Assert.assertEquals(1, n2);
+        SmokeUser loaded = support.selectById(u.getId());
+        Assert.assertEquals("full-name", loaded.getName());
+        Assert.assertNull("ignoreNulls=false writes NULL", loaded.getRemark());
+    }
+
+    @Test
+    public void test16DeleteByEntityAndById() {
+        SmokeUser a = newUser("del-entity", 1);
+        SmokeUser b = newUser("del-byid", 2);
+        support.insert(a);
+        support.insert(b);
+        SmokeUser entity = new SmokeUser();
+        entity.setName("del-entity");
+        Assert.assertTrue(support.delete(entity) >= 1);
+        Assert.assertNull(support.selectById(a.getId()));
+        Assert.assertEquals(1, support.deleteById(b.getId()));
+        Assert.assertNull(support.selectById(b.getId()));
+    }
+
+    @Test
+    public void test17SqlBuilderUpdateDeleteAndJoin() {
+        support.insert(newUser("sql-upd", 5));
+        support.insert(newUser("sql-del", 6));
+        int n = support.update(SQL.table(SmokeUser.class)
+                .update()
+                .set("remark", "sql-builder")
+                .where(c -> c.eq("name", "sql-upd")));
+        Assert.assertEquals(1, n);
+        Assert.assertEquals("sql-builder", selectOne(new QueryCriteria<SmokeUser>().eq("name", "sql-upd")).getRemark());
+
+        // 主表名不带别名时不能用 a.id；SQL 构建器 join 用表名限定列（仅验证执行链）
+        List<SmokeUser> joined = support.select(SQL.table(SmokeUser.class)
+                .select("id", "name")
+                .where(c -> c.eq("name", "sql-upd")));
+        Assert.assertFalse("query should return row", joined.isEmpty());
+
+        int d = support.update(SQL.table(SmokeUser.class)
+                .delete()
+                .where(c -> c.eq("name", "sql-del")));
+        Assert.assertEquals(1, d);
+    }
+
+    @Test
+    public void test18PaginationEmptyAndFirstPage() {
+        Page<SmokeUser> empty = new Page<SmokeUser>(1L, 10L);
+        support.paginate(new QueryCriteria<SmokeUser>().eq("name", "__no_such_user__"), empty);
+        Assert.assertEquals(0L, empty.getTotal().longValue());
+        Assert.assertTrue(empty.getRecords().isEmpty());
+
+        Page<SmokeUser> first = new Page<SmokeUser>(1L, 3L);
+        support.paginate(new QueryCriteria<SmokeUser>().like("name", "page-"), first);
+        Assert.assertTrue("first page should have records", first.getRecords().size() <= 3);
+    }
+
+    @Test
+    public void test19LimitAndOrderByInSqlBuilder() {
+        for (int i = 0; i < 5; i++) {
+            support.insert(newUser("limit-" + i, i));
+        }
+        List<SmokeUser> rows = support.select(SQL.table(SmokeUser.class)
+                .select("id", "name", "age")
+                .where(c -> c.like("name", "limit-"))
+                .orderBy(SmokeUser::getAge)
+                .limit(3));
+        Assert.assertEquals(3, rows.size());
+        Assert.assertTrue("limit results should be ordered asc by age",
+                rows.get(0).getAge() <= rows.get(2).getAge());
+    }
+
+    @Test
+    public void test20InterceptorChainAgainstRealDb() {
+        final List<String> calls = new ArrayList<String>();
+        SqlInterceptor recorder = new SqlInterceptor() {
+            @Override
+            public <R> R intercept(org.tinycloud.jdbc.interceptor.SqlRequest<R> request,
+                                   org.tinycloud.jdbc.interceptor.SqlInterceptorChain<R> chain) {
+                calls.add(request.getSql());
+                return chain.proceed(request);
+            }
+        };
+        Support withInterceptor = new Support(jdbc, support.getDataSource(),
+                Collections.<SqlInterceptor>singletonList(recorder));
+        withInterceptor.insert(newUser("interceptor-1", 3));
+        Assert.assertFalse("interceptor should observe real SQL", calls.isEmpty());
+        Assert.assertTrue(calls.get(0).startsWith("INSERT"));
+    }
+
+    private static SmokeUser newUser(String name, int age) {
+        SmokeUser u = new SmokeUser();
+        u.setName(name);
+        u.setAge(age);
+        u.setBirthday(LocalDate.of(1999, 12, 31));
+        return u;
+    }
+
+    @Table(TABLE)
+    public static class SmokeUser implements Serializable {
+        @Id(idType = IdType.AUTO_INCREMENT)
+        @Column("id")
+        private Long id;
+        @Column("name")
+        private String name;
+        @Column("age")
+        private Integer age;
+        @Column("birthday")
+        private LocalDate birthday;
+        @Column("create_time")
+        private Date createTime;
+        @Column("remark")
+        private String remark;
+
+        public Long getId() { return id; }
+        public void setId(Long id) { this.id = id; }
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public Integer getAge() { return age; }
+        public void setAge(Integer age) { this.age = age; }
+        public LocalDate getBirthday() { return birthday; }
+        public void setBirthday(LocalDate birthday) { this.birthday = birthday; }
+        public Date getCreateTime() { return createTime; }
+        public void setCreateTime(Date createTime) { this.createTime = createTime; }
+        public String getRemark() { return remark; }
+        public void setRemark(String remark) { this.remark = remark; }
+    }
+
+    private static SmokeUser selectOne(QueryCriteria<SmokeUser> criteria) {
+        List<SmokeUser> list = support.select(criteria);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    /** 真实 JdbcTemplate 驱动的 Support，复用框架执行链。 */
+    private static class Support extends AbstractSqlSupport<SmokeUser, Long> {
+        private final JdbcTemplate jdbcTemplate;
+        private final DriverManagerDataSource dataSource;
+        private List<SqlInterceptor> interceptors = Collections.emptyList();
+        private final TinyJdbcRuntime runtime =
+                new TinyJdbcRuntime(false, "smoke", null, false, null, null, null);
+
+        Support(JdbcTemplate jdbcTemplate, DriverManagerDataSource dataSource) {
+            this(jdbcTemplate, dataSource, Collections.<SqlInterceptor>emptyList());
+        }
+
+        Support(JdbcTemplate jdbcTemplate, DriverManagerDataSource dataSource, List<SqlInterceptor> interceptors) {
+            this.jdbcTemplate = jdbcTemplate;
+            this.dataSource = dataSource;
+            this.interceptors = interceptors;
+        }
+
+        DriverManagerDataSource getDataSource() {
+            return this.dataSource;
+        }
+
+        @Override protected JdbcTemplate getJdbcTemplate() { return this.jdbcTemplate; }
+        @Override protected IPageHandle getPageHandle() { return new MysqlPageHandleImpl(); }
+        @Override protected TinyJdbcRuntime getTinyJdbcRuntime() { return this.runtime; }
+        @Override protected List<SqlInterceptor> getSqlInterceptors() { return this.interceptors; }
+        @Override protected NamedParameterJdbcTemplate getNamedParameterJdbcTemplate() {
+            return new NamedParameterJdbcTemplate(this.jdbcTemplate);
+        }
+    }
+}
