@@ -32,4 +32,21 @@ public @interface LogicDelete {
      * 表示「未删除」的值，默认 {@code "0"}。
      */
     String notDeleteValue() default "0";
+
+    /**
+     * 逻辑删除时间字段名（Java 字段名，可留空），用于记录删除时刻。
+     *
+     * <p>
+     * 声明后，逻辑删除（delete 转为 UPDATE）时会在 SET 中同步把该列更新为当前时间。
+     * 支持字段类型：{@code LocalDateTime}、{@code java.util.Date}、{@code Long}（毫秒时间戳）、
+     * {@code Integer}（秒时间戳）。该字段由框架维护，{@code updateById} 会跳过它。
+     * </p>
+     *
+     * <p>
+     * 典型用法：{@code @LogicDelete(deleteTimeField = "deleteTime")}；
+     * 字段不存在、不是持久化字段（{@code @Column(exist = false)}）、与逻辑删除字段相同、
+     * 或类型不在支持范围内，解析元数据时抛出 {@code TinyJdbcException}。
+     * </p>
+     */
+    String deleteTimeField() default "";
 }

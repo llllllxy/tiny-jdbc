@@ -45,5 +45,6 @@ CREATE TABLE sys_logic_user (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_name VARCHAR(64),
     status INT,
-    deleted INT DEFAULT 0
+    deleted INT DEFAULT 0,
+    delete_time DATETIME
 );

@@ -13,12 +13,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.tinycloud.jdbc.annotation.Column;
 import org.tinycloud.jdbc.annotation.Id;
 import org.tinycloud.jdbc.annotation.IdType;
+import org.tinycloud.jdbc.annotation.LogicDelete;
 import org.tinycloud.jdbc.annotation.Table;
 import org.tinycloud.jdbc.config.TinyJdbcRuntime;
 import org.tinycloud.jdbc.criteria.query.LambdaQueryCriteria;
 import org.tinycloud.jdbc.criteria.query.QueryCriteria;
 import org.tinycloud.jdbc.criteria.update.LambdaUpdateCriteria;
 import org.tinycloud.jdbc.criteria.update.UpdateCriteria;
+import org.tinycloud.jdbc.exception.TinyJdbcException;
 import org.tinycloud.jdbc.interceptor.SqlInterceptor;
 import org.tinycloud.jdbc.page.IPageHandle;
 import org.tinycloud.jdbc.page.MysqlPageHandleImpl;
@@ -30,6 +32,7 @@ import org.tinycloud.jdbc.support.BatchMode;
 import java.io.Serializable;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -51,6 +54,7 @@ import java.util.List;
 public class MysqlRealDbSmokeTest {
 
     private static final String TABLE = "tiny_jdbc_smoke_user";
+    private static final String LOGIC_TABLE = "tiny_jdbc_smoke_logic_user";
     private static JdbcTemplate jdbc;
     private static Support support;
 
@@ -75,12 +79,20 @@ public class MysqlRealDbSmokeTest {
                 + "birthday DATE, "
                 + "create_time DATETIME, "
                 + "remark VARCHAR(128))");
+        jdbc.execute("DROP TABLE IF EXISTS " + LOGIC_TABLE);
+        jdbc.execute("CREATE TABLE " + LOGIC_TABLE + " ("
+                + "id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, "
+                + "name VARCHAR(64), "
+                + "age INT, "
+                + "deleted INT DEFAULT 0, "
+                + "delete_time DATETIME)");
     }
 
     @AfterClass
     public static void tearDown() {
         if (jdbc != null) {
             jdbc.execute("DROP TABLE IF EXISTS " + TABLE);
+            jdbc.execute("DROP TABLE IF EXISTS " + LOGIC_TABLE);
         }
     }
 
@@ -453,6 +465,62 @@ public class MysqlRealDbSmokeTest {
         Assert.assertTrue(calls.get(0).startsWith("INSERT"));
     }
 
+    @Test
+    public void test21LogicDeleteAgainstRealMysql() {
+        LogicSupport logic = new LogicSupport(jdbc, support.getDataSource());
+        LogicSmokeUser alive = new LogicSmokeUser();
+        alive.setName("logic-alive");
+        alive.setAge(1);
+        LogicSmokeUser dead = new LogicSmokeUser();
+        dead.setName("logic-dead");
+        dead.setAge(1);
+        logic.insert(alive);
+        logic.insert(dead);
+        Assert.assertNotNull("auto increment key should be written back", alive.getId());
+        Assert.assertEquals("插入时写入未删除值", Integer.valueOf(0), deletedOf(alive.getId()));
+        Assert.assertEquals("插入后实体应回写未删除值", Integer.valueOf(0), alive.getDeleted());
+
+        // 软删除：数据库行仍在（deleted=1），查询看不到
+        Assert.assertEquals(1, logic.deleteById(dead.getId()));
+        Assert.assertEquals("数据库行应保留且 deleted=1", Integer.valueOf(1), deletedOf(dead.getId()));
+        Assert.assertNotNull("逻辑删除应写入 delete_time",
+                jdbc.queryForObject("SELECT delete_time FROM " + LOGIC_TABLE + " WHERE id = ?",
+                        java.sql.Timestamp.class, dead.getId()));
+        Assert.assertNull(logic.selectById(dead.getId()));
+        Assert.assertEquals(1, logic.select(new QueryCriteria<LogicSmokeUser>().eq("age", 1)).size());
+
+        // 顶层 OR 不能越过逻辑删除过滤（P0-1 真实 MySQL 回归）
+        QueryCriteria<LogicSmokeUser> orQuery = new QueryCriteria<LogicSmokeUser>()
+                .eq("id", alive.getId()).or().eq("id", dead.getId());
+        List<LogicSmokeUser> rows = logic.select(orQuery);
+        Assert.assertEquals("OR 条件不应查出已删除行", 1, rows.size());
+        Assert.assertEquals(alive.getId(), rows.get(0).getId());
+        Assert.assertEquals(1L, logic.selectCount(orQuery).longValue());
+
+        // update(criteria) 的 OR 同样不能改到已删除行
+        Assert.assertEquals(1, logic.update(new UpdateCriteria<LogicSmokeUser>()
+                .set("age", 9).eq("id", alive.getId()).or().eq("id", dead.getId())));
+        Assert.assertEquals(Integer.valueOf(9), logic.selectById(alive.getId()).getAge());
+        Assert.assertEquals("已删除行的 age 不应被更新", Integer.valueOf(1), ageOf(dead.getId()));
+
+        // 空条件构造器仍被拒绝，不会退化成整表逻辑删除（P0-2）
+        try {
+            logic.delete(new UpdateCriteria<LogicSmokeUser>());
+            Assert.fail("empty criteria delete should be rejected");
+        } catch (TinyJdbcException expected) {
+            Assert.assertTrue(expected.getMessage().contains("can not null or empty"));
+        }
+        Assert.assertEquals("未命中的行不应被标记删除", Integer.valueOf(0), deletedOf(alive.getId()));
+    }
+
+    private static Integer deletedOf(Long id) {
+        return jdbc.queryForObject("SELECT deleted FROM " + LOGIC_TABLE + " WHERE id = ?", Integer.class, id);
+    }
+
+    private static Integer ageOf(Long id) {
+        return jdbc.queryForObject("SELECT age FROM " + LOGIC_TABLE + " WHERE id = ?", Integer.class, id);
+    }
+
     private static SmokeUser newUser(String name, int age) {
         SmokeUser u = new SmokeUser();
         u.setName(name);
@@ -522,6 +590,54 @@ public class MysqlRealDbSmokeTest {
         @Override protected IPageHandle getPageHandle() { return new MysqlPageHandleImpl(); }
         @Override protected TinyJdbcRuntime getTinyJdbcRuntime() { return this.runtime; }
         @Override protected List<SqlInterceptor> getSqlInterceptors() { return this.interceptors; }
+        @Override protected NamedParameterJdbcTemplate getNamedParameterJdbcTemplate() {
+            return new NamedParameterJdbcTemplate(this.jdbcTemplate);
+        }
+    }
+
+    @Table(LOGIC_TABLE)
+    public static class LogicSmokeUser implements Serializable {
+        @Id(idType = IdType.AUTO_INCREMENT)
+        @Column("id")
+        private Long id;
+        @Column("name")
+        private String name;
+        @Column("age")
+        private Integer age;
+        @Column("deleted")
+        @LogicDelete(deleteTimeField = "deleteTime")
+        private Integer deleted;
+        @Column("delete_time")
+        private LocalDateTime deleteTime;
+
+        public Long getId() { return id; }
+        public void setId(Long id) { this.id = id; }
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public Integer getAge() { return age; }
+        public void setAge(Integer age) { this.age = age; }
+        public Integer getDeleted() { return deleted; }
+        public void setDeleted(Integer deleted) { this.deleted = deleted; }
+        public LocalDateTime getDeleteTime() { return deleteTime; }
+        public void setDeleteTime(LocalDateTime deleteTime) { this.deleteTime = deleteTime; }
+    }
+
+    /** 逻辑删除实体的真库 Support。 */
+    private static class LogicSupport extends AbstractSqlSupport<LogicSmokeUser, Long> {
+        private final JdbcTemplate jdbcTemplate;
+        private final DriverManagerDataSource dataSource;
+        private final TinyJdbcRuntime runtime =
+                new TinyJdbcRuntime(false, "smoke", null, false, null, null, null);
+
+        LogicSupport(JdbcTemplate jdbcTemplate, DriverManagerDataSource dataSource) {
+            this.jdbcTemplate = jdbcTemplate;
+            this.dataSource = dataSource;
+        }
+
+        @Override protected JdbcTemplate getJdbcTemplate() { return this.jdbcTemplate; }
+        @Override protected IPageHandle getPageHandle() { return new MysqlPageHandleImpl(); }
+        @Override protected TinyJdbcRuntime getTinyJdbcRuntime() { return this.runtime; }
+        @Override protected List<SqlInterceptor> getSqlInterceptors() { return Collections.emptyList(); }
         @Override protected NamedParameterJdbcTemplate getNamedParameterJdbcTemplate() {
             return new NamedParameterJdbcTemplate(this.jdbcTemplate);
         }

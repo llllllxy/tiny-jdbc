@@ -9,6 +9,8 @@ import org.tinycloud.jdbc.sql.enums.SqlJoinType;
 import org.tinycloud.jdbc.support.SqlProvider;
 import org.tinycloud.jdbc.util.LambdaUtils;
 import org.tinycloud.jdbc.util.SqlIdentifierUtils;
+import org.tinycloud.jdbc.util.TableInfo;
+import org.tinycloud.jdbc.util.TableParserUtils;
 
 import java.util.*;
 import java.util.function.Consumer;
@@ -30,6 +32,27 @@ public class SQL<T> {
     private final String table;
     private String tableAlias;
     private Operation operation;
+
+    /**
+     * 实体类型：仅 {@code SQL.table(Class)} / {@code SQL.table(Class, alias)} 时保留，
+     * 供 {@link #logicDelete()} 读取 {@code @LogicDelete} 元数据；字符串表名或子查询主表时为 null。
+     */
+    private Class<?> entityClass;
+
+    /**
+     * 是否已通过 {@link #logicDelete()} 显式开启逻辑删除过滤。默认 false，不改变既有 SQL 构造行为。
+     */
+    private boolean logicDelete;
+
+    /**
+     * 逻辑删除列名（{@link #logicDelete()} 时从实体元数据解析）。
+     */
+    private String logicDeleteColumn;
+
+    /**
+     * 逻辑删除条件绑定的「未删除」值（{@link #logicDelete()} 时从实体元数据解析）。
+     */
+    private Object logicDeleteNotDeleteValue;
     private final List<SelectItem> selectItems = new ArrayList<>();
     private final List<String> insertColumns = new ArrayList<>();
     private final List<List<Object>> insertRows = new ArrayList<>();
@@ -94,7 +117,9 @@ public class SQL<T> {
         if (tableAnnotation == null) {
             throw new TinyJdbcException("Class " + entityClass.getName() + " is missing the @Table annotation.");
         }
-        return new SQL<>(tableAnnotation.value());
+        SQL<T> sql = new SQL<>(tableAnnotation.value());
+        sql.entityClass = entityClass;
+        return sql;
     }
 
     public static <T> SQL<T> table(Class<T> entityClass, String alias) {
@@ -102,7 +127,69 @@ public class SQL<T> {
         if (tableAnnotation == null) {
             throw new TinyJdbcException("Class " + entityClass.getName() + " is missing the @Table annotation.");
         }
-        return new SQL<>(tableAnnotation.value(), alias);
+        SQL<T> sql = new SQL<>(tableAnnotation.value(), alias);
+        sql.entityClass = entityClass;
+        return sql;
+    }
+
+    // ------------------------ 逻辑删除（显式开启） ------------------------
+
+    /**
+     * 为当前 SQL 显式开启逻辑删除过滤（默认关闭，不调用即不改变原有行为）。
+     * <p>
+     * 仅支持<b>单表</b> {@code SELECT / UPDATE / DELETE}：渲染时把用户 WHERE 条件整体加括号后追加
+     * {@code AND 逻辑删除列 = 未删除值}（与 {@code BaseDao} / {@code SqlAssembler} 的逻辑删除语义保持一致，
+     * 用户条件里的 OR 不会绕过过滤）。遇到 JOIN、UNION、{@code from(subQuery)} 或 INSERT 时直接抛
+     * {@link TinyJdbcException}，不做猜测性改写。UPDATE / DELETE 仍要求调用方给出 WHERE 条件。
+     * </p>
+     * <p>需要查询已删除数据时不要调用本方法；字符串表名（{@code table("t_user")}）没有实体元数据，不支持。</p>
+     *
+     * @return this，便于链式调用
+     */
+    public SQL<T> logicDelete() {
+        if (this.entityClass == null) {
+            throw new TinyJdbcException(
+                    "logicDelete() requires SQL.table(EntityClass); table name string has no @LogicDelete metadata.");
+        }
+        TableInfo tableInfo = TableParserUtils.getTableInfo(this.entityClass);
+        if (!tableInfo.isLogicDelete()) {
+            throw new TinyJdbcException("Class " + this.entityClass.getName()
+                    + " is not annotated with @LogicDelete, so logicDelete() cannot be applied.");
+        }
+        this.logicDelete = true;
+        this.logicDeleteColumn = tableInfo.getLogicDeleteColumn();
+        this.logicDeleteNotDeleteValue = tableInfo.getLogicNotDeleteValue();
+        this.checkLogicDeleteSupported();
+        return this;
+    }
+
+    /**
+     * 校验 {@link #logicDelete()} 与复杂结构互斥：JOIN / UNION / FROM 子查询 / INSERT 一律拒绝。
+     * 在 {@code logicDelete()} 时与每次渲染前各校验一次，避免「先调 logicDelete() 再追加 join」绕过。
+     */
+    private void checkLogicDeleteSupported() {
+        if (!this.logicDelete) {
+            return;
+        }
+        if (this.operation == Operation.INSERT) {
+            throw new TinyJdbcException(
+                    "logicDelete() does not support INSERT / REPLACE; the logic delete column is not auto-filled by the SQL builder.");
+        }
+        if (!this.joins.isEmpty() || this.subQueryFrom != null || this.unionParts != null) {
+            throw new TinyJdbcException(
+                    "logicDelete() only supports single-table SELECT / UPDATE / DELETE; "
+                            + "JOIN / FROM(sub-query) / UNION are not supported, write the logic delete condition manually.");
+        }
+    }
+
+    /**
+     * 渲染逻辑删除条件的列引用：带表别名时用 {@code 别名.列名} 限定。
+     */
+    private String logicDeleteColumnRef() {
+        if (this.tableAlias != null && !this.tableAlias.trim().isEmpty()) {
+            return this.tableAlias + "." + this.logicDeleteColumn;
+        }
+        return this.logicDeleteColumn;
     }
 
     /**
@@ -779,6 +866,7 @@ public class SQL<T> {
         if (this.operation == null) {
             throw new TinyJdbcException("Please call the select(), insert(), update(), or delete() method first.");
         }
+        this.checkLogicDeleteSupported();
         switch (this.operation) {
             case SELECT:
                 return renderSelect(includeTail);
@@ -835,10 +923,24 @@ public class SQL<T> {
             r.params.addAll(join.getParameters());
         }
         // WHERE
-        if (!this.whereCondition.isEmpty()) {
+        if (!this.whereCondition.isEmpty() || this.logicDelete) {
             r.appendRaw(" WHERE ");
-            r.appendRaw(this.whereCondition.toSql());
-            r.params.addAll(this.whereCondition.getParameters());
+            if (!this.whereCondition.isEmpty()) {
+                // 开启逻辑删除时把用户条件整体括起来，否则 OR 会因 AND 优先级更高而抢先结合
+                if (this.logicDelete) {
+                    r.appendRaw("(").appendRaw(this.whereCondition.toSql()).appendRaw(")");
+                } else {
+                    r.appendRaw(this.whereCondition.toSql());
+                }
+                r.params.addAll(this.whereCondition.getParameters());
+                if (this.logicDelete) {
+                    r.appendRaw(" AND ");
+                }
+            }
+            if (this.logicDelete) {
+                r.appendRaw(logicDeleteColumnRef()).appendRaw(" = ?");
+                r.params.add(this.logicDeleteNotDeleteValue);
+            }
         }
         // GROUP BY
         if (!this.groupByColumns.isEmpty()) {
@@ -966,8 +1068,16 @@ public class SQL<T> {
         if (this.whereCondition.isEmpty()) {
             throw new TinyJdbcException("The UPDATE statement requires a WHERE clause.");
         }
-        r.appendRaw(" WHERE ").appendRaw(this.whereCondition.toSql());
-        r.params.addAll(this.whereCondition.getParameters());
+        r.appendRaw(" WHERE ");
+        if (this.logicDelete) {
+            r.appendRaw("(").appendRaw(this.whereCondition.toSql()).appendRaw(") AND ");
+            r.params.addAll(this.whereCondition.getParameters());
+            r.appendRaw(logicDeleteColumnRef()).appendRaw(" = ?");
+            r.params.add(this.logicDeleteNotDeleteValue);
+        } else {
+            r.appendRaw(this.whereCondition.toSql());
+            r.params.addAll(this.whereCondition.getParameters());
+        }
         return r;
     }
 
@@ -977,11 +1087,18 @@ public class SQL<T> {
         if (this.tableAlias != null && !this.tableAlias.trim().isEmpty()) {
             r.appendRaw(" ").appendRaw(this.tableAlias);
         }
-        if (!this.whereCondition.isEmpty()) {
-            r.appendRaw(" WHERE ").appendRaw(this.whereCondition.toSql());
-            r.params.addAll(this.whereCondition.getParameters());
-        } else {
+        if (this.whereCondition.isEmpty()) {
             throw new TinyJdbcException("The DELETE statement requires a WHERE clause.");
+        }
+        r.appendRaw(" WHERE ");
+        if (this.logicDelete) {
+            r.appendRaw("(").appendRaw(this.whereCondition.toSql()).appendRaw(") AND ");
+            r.params.addAll(this.whereCondition.getParameters());
+            r.appendRaw(logicDeleteColumnRef()).appendRaw(" = ?");
+            r.params.add(this.logicDeleteNotDeleteValue);
+        } else {
+            r.appendRaw(this.whereCondition.toSql());
+            r.params.addAll(this.whereCondition.getParameters());
         }
         return r;
     }

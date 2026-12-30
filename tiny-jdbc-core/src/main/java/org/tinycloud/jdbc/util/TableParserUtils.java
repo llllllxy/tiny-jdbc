@@ -7,7 +7,9 @@ import org.tinycloud.jdbc.annotation.Table;
 import org.tinycloud.jdbc.exception.TinyJdbcException;
 
 import java.lang.reflect.Field;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -193,6 +195,10 @@ public class TableParserUtils {
         String logicDeleteColumn = null;
         Object typedLogicDeleteValue = null;
         Object typedLogicNotDeleteValue = null;
+        String logicDeleteTimeColumn = null;
+        Class<?> logicDeleteTimeType = null;
+        String logicDeleteTimeFieldName = null;
+        String logicDeleteFieldName = null;
 
         for (Field field : fields) {
             allFields.add(field);
@@ -235,14 +241,62 @@ public class TableParserUtils {
                     }
                     logicDeleteField = field;
                     logicDeleteColumn = column;
+                    logicDeleteFieldName = field.getName();
                     typedLogicDeleteValue = convertLogicDeleteValue(logicDeleteAnnotation.value(), field.getType(), clazz);
                     typedLogicNotDeleteValue = convertLogicDeleteValue(logicDeleteAnnotation.notDeleteValue(), field.getType(), clazz);
+                    if (StrUtils.isNotEmpty(logicDeleteAnnotation.deleteTimeField())) {
+                        logicDeleteTimeFieldName = logicDeleteAnnotation.deleteTimeField().trim();
+                    }
                 }
+            } else if (field.getAnnotation(LogicDelete.class) != null) {
+                // exist=false 的字段不参与映射，逻辑删除若标在其上会静默失效，此处显式拒绝
+                throw new TinyJdbcException("Field '" + field.getName() + "' is annotated with @LogicDelete but declared as @Column(exist = false) in class "
+                        + clazz.getName() + "; logic delete column must be a persistent column.");
             }
+        }
+        // 解析 @LogicDelete(deleteTimeField = "...") 指向的删除时间字段（需等全部字段映射建好后才能解析）
+        if (logicDeleteTimeFieldName != null) {
+            if (logicDeleteTimeFieldName.equals(logicDeleteFieldName)) {
+                throw new TinyJdbcException("deleteTimeField '" + logicDeleteTimeFieldName
+                        + "' cannot be the same field as @LogicDelete in class " + clazz.getName() + ".");
+            }
+            Field timeField = fieldToField.get(logicDeleteTimeFieldName);
+            if (timeField == null) {
+                throw new TinyJdbcException("deleteTimeField '" + logicDeleteTimeFieldName
+                        + "' not found in class " + clazz.getName() + ".");
+            }
+            if (!persistentFieldNames.contains(logicDeleteTimeFieldName)) {
+                throw new TinyJdbcException("deleteTimeField '" + logicDeleteTimeFieldName
+                        + "' is declared as @Column(exist = false) in class " + clazz.getName()
+                        + "; logic delete time column must be a persistent column.");
+            }
+            if (timeField.getAnnotation(LogicDelete.class) != null) {
+                throw new TinyJdbcException("deleteTimeField '" + logicDeleteTimeFieldName
+                        + "' cannot be annotated with @LogicDelete in class " + clazz.getName() + ".");
+            }
+            Class<?> timeType = timeField.getType();
+            if (!isSupportedLogicDeleteTimeType(timeType)) {
+                throw new TinyJdbcException("Unsupported logic delete time field type " + timeType.getName()
+                        + " in class " + clazz.getName() + " for field '" + logicDeleteTimeFieldName
+                        + "': only LocalDateTime, Date, Long, Integer are supported.");
+            }
+            logicDeleteTimeColumn = fieldToColumn.get(logicDeleteTimeFieldName);
+            logicDeleteTimeType = timeType;
         }
         return new TableInfo(clazz, tableName, primaryKeyColumn, allFields, fieldToColumn, columnToField,
                 fieldToField, persistentFieldNames, columns,
-                logicDeleteField, logicDeleteColumn, typedLogicDeleteValue, typedLogicNotDeleteValue);
+                logicDeleteField, logicDeleteColumn, typedLogicDeleteValue, typedLogicNotDeleteValue,
+                logicDeleteTimeColumn, logicDeleteTimeType);
+    }
+
+    /**
+     * 逻辑删除时间字段支持的类型：{@code LocalDateTime} / {@code Date} / {@code Long} / {@code Integer}。
+     */
+    private static boolean isSupportedLogicDeleteTimeType(Class<?> type) {
+        return type == LocalDateTime.class
+                || type == Date.class
+                || type == Long.class || type == long.class
+                || type == Integer.class || type == int.class;
     }
 
     /**

@@ -1,7 +1,11 @@
 package org.tinycloud.jdbc.util;
 
+import org.tinycloud.jdbc.exception.TinyJdbcException;
+
 import java.lang.reflect.Field;
+import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -94,12 +98,23 @@ public final class TableInfo {
      */
     private final Object typedLogicNotDeleteValue;
 
+    /**
+     * 逻辑删除时间列名；未声明 {@code @LogicDelete(deleteTimeField = ...)} 时为 null。
+     */
+    private final String logicDeleteTimeColumn;
+
+    /**
+     * 逻辑删除时间字段类型（{@code LocalDateTime} / {@code Date} / {@code Long} / {@code Integer}）。
+     */
+    private final Class<?> logicDeleteTimeType;
+
     TableInfo(Class<?> entityClass, String tableName, String primaryKeyColumn,
               List<Field> allFields, Map<String, String> fieldToColumn,
               Map<String, Field> columnToField, Map<String, Field> fieldToField,
               Set<String> persistentFieldNames, List<String> columns,
               Field logicDeleteField, String logicDeleteColumn,
-              Object typedLogicDeleteValue, Object typedLogicNotDeleteValue) {
+              Object typedLogicDeleteValue, Object typedLogicNotDeleteValue,
+              String logicDeleteTimeColumn, Class<?> logicDeleteTimeType) {
         this.entityClass = entityClass;
         this.tableName = tableName;
         this.primaryKeyColumn = primaryKeyColumn;
@@ -113,6 +128,8 @@ public final class TableInfo {
         this.logicDeleteColumn = logicDeleteColumn;
         this.typedLogicDeleteValue = typedLogicDeleteValue;
         this.typedLogicNotDeleteValue = typedLogicNotDeleteValue;
+        this.logicDeleteTimeColumn = logicDeleteTimeColumn;
+        this.logicDeleteTimeType = logicDeleteTimeType;
     }
 
     public Class<?> getEntityClass() {
@@ -223,5 +240,49 @@ public final class TableInfo {
      */
     public Object getLogicNotDeleteValue() {
         return this.typedLogicNotDeleteValue;
+    }
+
+    /**
+     * 是否声明了逻辑删除时间字段（{@code @LogicDelete(deleteTimeField = ...)}，逻辑删除时同步写入删除时间）。
+     */
+    public boolean hasLogicDeleteTime() {
+        return this.logicDeleteTimeColumn != null;
+    }
+
+    /**
+     * 逻辑删除时间列名；未声明 {@code deleteTimeField} 时返回 null。
+     */
+    public String getLogicDeleteTimeColumn() {
+        return this.logicDeleteTimeColumn;
+    }
+
+    /**
+     * 逻辑删除时间字段的 Java 类型；未声明 {@code deleteTimeField} 时返回 null。
+     */
+    public Class<?> getLogicDeleteTimeType() {
+        return this.logicDeleteTimeType;
+    }
+
+    /**
+     * 按字段类型生成「当前删除时间」值：{@code LocalDateTime} → {@code now()}；
+     * {@code Date} → {@code new Date()}；{@code Long} → 毫秒时间戳；{@code Integer} → 秒时间戳。
+     * <p>每次调用都取当前时刻，不在解析期缓存。</p>
+     */
+    public Object nowLogicDeleteTimeValue() {
+        Class<?> type = this.logicDeleteTimeType;
+        if (type == LocalDateTime.class) {
+            return LocalDateTime.now();
+        }
+        if (type == Date.class) {
+            return new Date();
+        }
+        if (type == Long.class || type == long.class) {
+            return System.currentTimeMillis();
+        }
+        if (type == Integer.class || type == int.class) {
+            return (int) (System.currentTimeMillis() / 1000L);
+        }
+        throw new TinyJdbcException("Unsupported logic delete time field type: "
+                + (type == null ? "null" : type.getName()));
     }
 }

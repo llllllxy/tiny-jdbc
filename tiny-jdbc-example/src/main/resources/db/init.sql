@@ -50,5 +50,6 @@ CREATE TABLE sys_logic_user (
     id           BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
     user_name    VARCHAR(64)  COMMENT '用户名',
     status       INT          COMMENT '状态',
-    deleted      INT          DEFAULT 0 COMMENT '逻辑删除标记：0未删除 1已删除'
+    deleted      INT          DEFAULT 0 COMMENT '逻辑删除标记：0未删除 1已删除',
+    delete_time  DATETIME     COMMENT '逻辑删除时间'
 ) COMMENT = '逻辑删除示例表';

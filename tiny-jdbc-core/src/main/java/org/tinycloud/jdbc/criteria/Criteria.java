@@ -25,9 +25,19 @@ public abstract class Criteria<T> {
     protected boolean nextIsOr;
 
     /**
-     * 是否已追加框架强制的逻辑删除条件，保证同一条件构造器被多个 build 方法复用时幂等。
+     * 逻辑删除列名（已通过标识符校验）；未声明 {@code @LogicDelete} 时为 null。
+     * <p>
+     * 单独存储而不写入 {@link #conditions}：逻辑删除条件必须在条件渲染时以
+     * {@code WHERE (用户条件) AND 列=?} 的形式包裹用户条件，否则用户条件里的 OR
+     * 会因 AND 优先级更高而抢先结合，导致已删除数据被查出来。
+     * </p>
      */
-    private boolean logicDeleteConditionAdded;
+    private String logicDeleteColumn;
+
+    /**
+     * 逻辑删除条件绑定的「未删除」值；与 {@link #logicDeleteColumn} 同时设置。
+     */
+    private Object logicDeleteConditionValue;
 
     /**
      * 查询字段-键
@@ -144,8 +154,14 @@ public abstract class Criteria<T> {
      * 按 SQL 渲染顺序（WHERE → HAVING）合并条件参数，返回副本。
      */
     private List<Object> conditionParameters() {
-        List<Object> parameters = new ArrayList<>(this.whereParameters.size() + this.havingParameters.size());
+        int size = this.whereParameters.size() + this.havingParameters.size()
+                + (this.logicDeleteColumn != null ? 1 : 0);
+        List<Object> parameters = new ArrayList<>(size);
         parameters.addAll(this.whereParameters);
+        // 逻辑删除条件渲染在 WHERE 末尾、HAVING 之前，参数顺序同步插在两者之间
+        if (this.logicDeleteColumn != null) {
+            parameters.add(this.logicDeleteConditionValue);
+        }
         parameters.addAll(this.havingParameters);
         return parameters;
     }
@@ -309,21 +325,38 @@ public abstract class Criteria<T> {
     /**
      * 追加框架强制的逻辑删除条件（固定以 AND 连接），供 {@code SqlAssembler} 组装 SQL 时调用。
      * <p>
-     * 条件与参数分别进入 {@code conditions} / {@code whereParameters}，因此参数顺序天然保持
-     * SET → WHERE → 逻辑删除 → HAVING，与 SQL 渲染顺序一致；不消费 {@link #nextIsOr} 状态，
-     * 也不会产生悬空 OR。
+     * 逻辑删除条件不写入 {@link #conditions}，而是独立保存，渲染时由
+     * {@link #whereConditions()} 输出为 {@code WHERE (用户条件) AND 列=?}：用户条件必须整体括起来，
+     * 否则 {@code a = ? OR b = ?} 追加 {@code AND 列 = ?} 后受「AND 优先于 OR」影响变成
+     * {@code a = ? OR (b = ? AND 列 = ?)}，已删除数据仍会被查出、更新。
+     * </p>
+     * <p>
+     * 参数顺序由 {@link #conditionParameters()} 保持「WHERE 用户参数 → 逻辑删除值 → HAVING」，
+     * 与 SQL 渲染顺序一致；本方法不消费 {@link #nextIsOr}，不会干扰用户自己的连接符状态。
      * </p>
      *
      * @param column 逻辑删除列名
      * @param value  「未删除」绑定值
      */
     public final void addLogicDeleteCondition(String column, Object value) {
-        if (this.logicDeleteConditionAdded) {
+        if (this.logicDeleteColumn != null) {
             return;
         }
-        this.logicDeleteConditionAdded = true;
-        this.conditions.add(" AND " + this.checkedColumnRef(column) + "=?");
-        this.whereParameters.add(value);
+        this.logicDeleteColumn = this.checkedColumnRef(column);
+        this.logicDeleteConditionValue = value;
+    }
+
+    /**
+     * 是否包含用户设置的条件（不含框架自动追加的逻辑删除条件）。
+     * <p>
+     * 供更新 / 删除入口校验「禁止无条件全表操作」：逻辑删除条件不能替代用户条件，
+     * 否则空条件构造器会退化成整表逻辑删除 / 整表更新。
+     * </p>
+     *
+     * @return true=用户至少设置了一个条件
+     */
+    public final boolean hasUserCondition() {
+        return !this.conditions.isEmpty();
     }
 
     /**
@@ -338,26 +371,35 @@ public abstract class Criteria<T> {
      * 如： WHERE age < 28 AND name IN ('Bob', 'John')
      * </pre>
      *
+     * <p>若已追加逻辑删除条件（{@link #addLogicDeleteCondition}），用户条件会整体加括号后
+     * 再拼 {@code AND 列=?}，如 {@code WHERE (age < ? OR name = ?) AND deleted=?}，
+     * 避免用户条件中的 OR 抢先结合导致逻辑删除过滤失效。</p>
+     *
      * @return 条件 SQL 片段；无条件时返回空串
      */
     public String whereConditions() {
-        StringBuilder sql = new StringBuilder();
-        if (!this.conditions.isEmpty()) {
-            sql.append(" WHERE ");
-            for (int i = 0; i < this.conditions.size(); i++) {
-                String condition = this.conditions.get(i);
-                if (i == 0) {
-                    if (condition.startsWith(" OR ")) {
-                        throw new TinyJdbcException("Criteria can not start with a function OR!");
-                    }
-                    if (condition.startsWith(" AND ")) {
-                        condition = condition.substring(5);
-                    }
+        StringBuilder userSql = new StringBuilder();
+        for (int i = 0; i < this.conditions.size(); i++) {
+            String condition = this.conditions.get(i);
+            if (i == 0) {
+                if (condition.startsWith(" OR ")) {
+                    throw new TinyJdbcException("Criteria can not start with a function OR!");
                 }
-                sql.append(condition);
+                if (condition.startsWith(" AND ")) {
+                    condition = condition.substring(5);
+                }
             }
+            userSql.append(condition);
         }
-        return sql.toString();
+        if (this.logicDeleteColumn == null) {
+            return userSql.length() == 0 ? "" : " WHERE " + userSql;
+        }
+        if (userSql.length() == 0) {
+            return " WHERE " + this.logicDeleteColumn + "=?";
+        }
+        // 用户条件整体加括号：否则 `a = ? OR b = ?` 追加 `AND deleted = ?` 会因 AND 优先级更高
+        // 变成 `a = ? OR (b = ? AND deleted = ?)`，已删除数据照样被查出来 / 更新到。
+        return " WHERE (" + userSql + ") AND " + this.logicDeleteColumn + "=?";
     }
 
     /**
