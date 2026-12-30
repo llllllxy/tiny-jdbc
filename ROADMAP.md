@@ -80,22 +80,23 @@
 
 - [x] **注解与元数据**
   - 新增 `annotation/LogicDelete.java`：字段级注解，`value = "1"`、`notDeleteValue = "0"`，按字段类型转换绑定值
+  - 新增 `LogicDelete.deleteTimeField` 属性：指定逻辑删除时间字段名，删除时同步写入当前时间；支持 `LocalDateTime` / `Date` / `Long`（毫秒）/ `Integer`（秒）；字段不存在、与逻辑删除字段相同、`exist=false`、不支持类型均抛明确异常
   - `TableInfo` / `TableParserUtils` 解析并缓存逻辑删除元数据，重复 `@LogicDelete` 抛明确异常
   - 全局配置 `tiny-jdbc.logic-delete-value`：已评估暂不实施（`SqlAssembler` 为静态无状态，引入全局配置会破坏上下文隔离）
 
 - [x] **SQL 组装全路径改造**
   - 涉及：`SqlAssembler.java` 全部 `build*` 方法（18 个），逐条核对：
     - `buildSelect*` / `buildSelectCount*`：自动追加 `AND deleted = 0`（已有 WHERE 用 `AND`，无 WHERE 用 `WHERE`）
-    - `buildDelete*` / `buildDeleteById*`：转为 `UPDATE ... SET deleted = 1 WHERE ... AND deleted = 0`
+    - `buildDelete*` / `buildDeleteById*`：转为 `UPDATE ... SET deleted = 1 WHERE ... AND deleted = 0`（声明了 `deleteTimeField` 时再追加 `delete_time = 当前时间`）
     - `buildUpdate*`：自动追加 `AND deleted = 0`
     - `buildInsert*` / `buildBatchInsert`：逻辑删除字段有默认值时自动填充
-    - `SQL` 构造器与 `JdbcTemplateHelper` 原生 SQL：明确「不自动改写」，在 README 写明边界
+    - `SQL` 构造器：默认不自动改写；提供显式 `logicDelete()`（仅单表 select/update/delete，JOIN/UNION/from 子查询/INSERT 抛异常）；`JdbcTemplateHelper` 原生 SQL 不自动改写，README 写明边界
   - 必须与 `Criteria` 的 WHERE / HAVING 参数顺序（`getConditionParameters()`）兼容，防止参数错位
 
 - [x] **回归测试与文档**
-  - 新增 `LogicDeleteVerifyMain`（11 项）：覆盖 18 个 `build*` 方法、count 与分页一致性、参数顺序、关闭逻辑删除时的行为
+  - 新增 `LogicDeleteVerifyMain`（22 项）：覆盖 18 个 `build*` 方法、count 与分页一致性、参数顺序、空条件构造器被拒、`OR` 条件包裹、分组 + HAVING + ORDER BY + LIMIT 下 `deleted` 位置、`SQL` 构造器 `logicDelete()`（单表 / 别名 / 复杂结构拒绝）、`deleteTimeField`（5 条删除路径 + 4 种类型 + 元数据校验）与 `@Column(exist = false)` 校验
   - `ExampleApplicationTest` 增加真实 H2 用例；README 与 SQL.md 增加「逻辑删除」章节与用法边界
-  - 验收：core 全量 + example H2 全通过，真库行为如实标注验证范围
+  - 验收：core 全量 + example H2 全通过；MySQL 真库冒烟 `MysqlRealDbSmokeTest` 已含逻辑删除用例（含 `OR` 条件与空条件保护）并在本机 MySQL 通过，Oracle / PostgreSQL / SQL Server 等方言仅做 SQL 文本断言
 
 ### 2.1.2 乐观锁
 

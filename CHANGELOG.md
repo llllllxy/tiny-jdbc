@@ -10,33 +10,53 @@
 
 | 维度 | 内容 |
 |------|------|
-| 新增特性 | `@LogicDelete` 注解：实体级逻辑删除，DAO 与条件构造器自动改写 SQL |
-| 兼容性 | ✅ 完全兼容，仅新增注解、元数据字段与 `Criteria.addLogicDeleteCondition`，不修改已有公共方法签名与语义 |
-| 测试 | 新增 `LogicDeleteVerifyMain`（11 项）、`ExampleLogicDeleteTest`（8 项 H2 真实执行）与 `ExampleLogicDeleteWebSmokeTest`（1 项 Web 端到端）；全 reactor 通过 |
+| 新增特性 | `@LogicDelete` 注解：实体级逻辑删除，DAO 与条件构造器自动改写 SQL（含 `deleteTimeField` 逻辑删除时间字段）；`SQL.logicDelete()`：SQL 构造器显式 opt-in |
+| 兼容性 | ✅ 完全兼容，仅新增注解、元数据字段与 `Criteria.addLogicDeleteCondition` / `hasUserCondition`，不修改已有公共方法签名与语义 |
+| 测试 | 新增 `LogicDeleteVerifyMain`（22 项）、`ExampleLogicDeleteTest`（12 项 H2 真实执行）与 `ExampleLogicDeleteWebSmokeTest`（1 项 Web 端到端）；全 reactor 通过 |
 
 ### 新增特性
 
 - **`@LogicDelete` 逻辑删除**：标注在实体字段上（每实体最多一个），默认 `value = "1"`（已删除）、`notDeleteValue = "0"`（未删除）。注解值按字段类型自动转换为 `Integer` / `Long` / `Short` / `Boolean` / `BigDecimal` / `String` 等（复用 `ConvertUtils.convert`），参数化绑定，不做字符串拼接；`Boolean` 字段下 `"1"` 视为 `true`、`"0"` 视为 `false`。
   - **自动改写规则**（仅对声明了 `@LogicDelete` 的实体生效）：
-    - `insert` / `batchInsert`：逻辑删除列始终写入 `notDeleteValue`，不受 `ignoreNulls` 影响，也不回写实体字段；
-    - `selectById` / `selectByIds` / `select(entity)` / `select(criteria)` / `selectCount` / `paginate`：自动追加 `AND deleted = notDeleteValue`；
-    - `updateById` / `update(criteria)`：自动追加 `AND deleted = notDeleteValue`；实体更新跳过逻辑删除字段，防止通过实体覆盖删除标记；
-    - `deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)`：转为 `UPDATE ... SET deleted = value WHERE ... AND deleted = notDeleteValue`。
+    - `insert` / `batchInsert`：逻辑删除列始终写入 `notDeleteValue`，不受 `ignoreNulls` 影响，并把该值回写到实体字段；
+    - `selectById` / `selectByIds` / `select(entity)` / `select(criteria)` / `selectCount` / `paginate`：自动追加逻辑删除过滤，形如 `WHERE (原有条件) AND deleted = notDeleteValue`；
+    - `updateById` / `update(criteria)`：同上；实体更新跳过逻辑删除字段，防止通过实体覆盖删除标记；
+    - `deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)`：转为 `UPDATE ... SET deleted = value[, delete_time = 当前时间] WHERE (原有条件) AND deleted = notDeleteValue`。
+  - **用户条件整体加括号**：逻辑删除条件固定以 `AND` 追加，若不包裹用户条件，`a = ? OR b = ?` 会因 `AND` 优先级更高变成 `a = ? OR (b = ? AND deleted = ?)`，已删除数据仍会被查出来 / 更新到；空条件构造器的 `update` / `delete` 依然被拒绝（逻辑删除条件不能替代用户条件）。
   - **参数顺序**：保持 SET → WHERE → 逻辑删除 → HAVING；同一条件构造器被 count 与 data 复用时逻辑删除条件只追加一次（`Criteria.addLogicDeleteCondition` 幂等）。
-  - **用法边界**：逻辑删除只作用于 `BaseDao` / `SqlAssembler` 入口；`SQL` 构造器与原生 SQL 不自动改写，需要自行在 WHERE 中加 `deleted = 0`；恢复已删除记录请使用原生 SQL。
+  - **用法边界**：`BaseDao` / `SqlAssembler` 入口自动改写；`SQL` 构造器默认不改写，可显式调用 `logicDelete()` 开启（仅单表 select/update/delete）；`JdbcTemplateHelper` 原生 SQL 不自动改写，需要自行在 WHERE 中加 `deleted = 0`；恢复已删除记录请使用原生 SQL。
   - **设计取舍**：未引入全局 `tiny-jdbc.logic-delete-value` 配置——`SqlAssembler` 为静态无状态设计，引入全局配置会破坏 2.0.x 的上下文隔离模型；每个实体通过注解显式声明删除值，语义更清晰。
+- **`@LogicDelete(deleteTimeField = "...")` 逻辑删除时间**：在 `@LogicDelete` 上指定逻辑删除时间字段名（Java 字段名，每个实体一个），逻辑删除（delete 转为 UPDATE）时同步把该字段更新为当前时间。
+  - 支持类型：`LocalDateTime`（`now()`）、`java.util.Date`（`new Date()`）、`Long`（毫秒时间戳）、`Integer`（秒时间戳）；字段不存在、与逻辑删除字段相同、标在 `@Column(exist = false)` 字段上、或类型不支持，解析元数据时均抛 `TinyJdbcException`。
+  - 仅 5 条删除路径写入删除时间：`deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)` / `delete(lambdaCriteria)`，SET 参数顺序为 `deleted 值 → 删除时间值 → WHERE 参数`。
+  - `updateById` 跳过该字段（与 `deleted` 一样由框架维护，不从实体覆盖）；`insert` 按普通列写入（通常为 NULL）。
+  - 每次删除取当前时刻，不在解析期缓存。
+- **`SQL` 构造器的逻辑删除过滤（显式 opt-in）**：`SQL.table(User.class).select().where(...).logicDelete()` 会把用户条件整体加括号后追加 `AND deleted = ?`（与 `BaseDao` 行为一致），`update()` / `delete()` 同理；**不调用则保持原行为**（可用于查询已删除数据）。
+  - 仅支持**单表** `SELECT` / `UPDATE` / `DELETE`；遇到 JOIN、UNION、`from(subQuery)`、`INSERT` / `REPLACE` 直接抛 `TinyJdbcException`，不做猜测性改写。
+  - 带表别名时用 `别名.列名` 限定；字符串表名（`SQL.table("t_user")`）与无 `@LogicDelete` 的实体调用即抛异常；`update` / `delete` 仍要求调用方给出 WHERE（不因 `logicDelete()` 放行全表）。
+  - `delete()` 仍是物理 `DELETE`：`logicDelete()` 只追加过滤条件，不会改成软删除。
+
+### 已知限制
+
+- **`updateById` 始终跳过逻辑删除字段**：即使实体把 `deleted` 设回 `0` 也不会写回（不报错、但字段不更新）；若实体除主键外只有该字段，会抛 `updateColumns can not null`。恢复已删除记录请用原生 SQL。
+- **`@LogicDelete` 只能标在持久化字段上**：标在 `@Column(exist = false)` 字段上会抛 `TinyJdbcException`（此前会静默失效）。
+- **`insert` / `batchInsert` 总是写入 `notDeleteValue`**：无法通过实体「插入即已删除」，需要该语义只能用原生 SQL；写入后会同步回写到实体字段。
+- **`truncate` 不参与逻辑删除**：仍是物理清空（DDL）。
+- **逻辑删除时间字段（`deleteTimeField`）的 `Integer` 类型是秒级时间戳**（2038 年溢出）、`Long` 为毫秒；精度或年限有要求时用 `LocalDateTime` / `Date`。该字段由框架在删除时维护，`updateById` 会跳过它（不会从实体覆盖删除时间）。
 
 ### 测试
 
-- `LogicDeleteVerifyMain`（11 项）：覆盖 `SqlAssembler` 全部 `build*` 方法、参数顺序（含 HAVING 交错、count 与 data 复用幂等）、自定义删除值、字段类型转换、多注解/非法值校验、无注解实体不变。
-- `ExampleLogicDeleteTest`（8 项）：H2 内存库真实执行，覆盖全部读写入口、软删除后 count/exists/paginate 一致性、HAVING 交错参数顺序、SQL 构造器边界、更新路径只影响未删除行、批量插入默认未删除。
+- `LogicDeleteVerifyMain`（22 项）：覆盖 `SqlAssembler` 全部 `build*` 方法、参数顺序（含 HAVING 交错、count 与 data 复用幂等）、自定义删除值、字段类型转换、多注解/非法值校验、无注解实体不变；并补 `OR` 条件包裹（select / count / update / delete 四路径）、嵌套 group、空条件构造器被拒、`@Column(exist = false)` 上标注解被拒、**分组统计 + HAVING + ORDER BY + LIMIT 下 `deleted` 条件位置**（WHERE 段末尾、GROUP BY 之前）、**`SQL` 构造器 `logicDelete()`：单表 select/update/delete、表别名限定、未调用时行为不变、JOIN/UNION/FROM 子查询/INSERT/字符串表名/无注解实体一律抛异常、update/delete 仍要求 WHERE**，以及 **`@LogicDelete(deleteTimeField = "...")`：5 条删除路径的 `delete_time=?` 与参数顺序、4 种支持类型（LocalDateTime / Date / Long / Integer）、`updateById` 跳过时间字段、字段不存在 / 与逻辑删除字段相同 / `exist = false` / 不支持类型抛异常**。
+- `ExampleLogicDeleteTest`（12 项）：H2 内存库真实执行，覆盖全部读写入口、软删除后 count/exists/paginate 一致性、HAVING 交错参数顺序、SQL 构造器边界、更新路径只影响未删除行、批量插入默认未删除，**真实执行验证 `OR` 条件不会越过逻辑删除过滤**、**分组统计 + HAVING + ORDER BY + LIMIT 与分组分页在逻辑删除下的一致性**、**`SQL` 构造器 `logicDelete()` 真实执行（不调用 2 行 / 调用后 1 行、update 只命中未删除行、delete() 仍是物理删除）**，以及 **`deleteTimeField`：`deleteById` / `delete(criteria)` 后 `delete_time` 被写入、未删除行为 NULL**。
 - `ExampleLogicDeleteWebSmokeTest`（1 项）：MockMvc 端到端 POST → GET → DELETE → GET/PUT 验证，并用原生 SQL 确认数据库行仍在且 `deleted=1`。
 - `LogicDeleteController` 与 `ExampleWebSmokeTest` 同步补充 `/logic-users` 只读接口冒烟。连续 3 轮重复执行 example 模块无状态污染；反向禁用 `deleteById` 的逻辑删除分支后 core 3 项、example 5 项测试立即失败。
 
 ### 验证
 
-- 全 reactor `mvn clean test` 通过：core 239 项（含 1 项真库冒烟按 `Assume` 跳过）、starter 8 项、codegen 27 项、example 33 项。
-- 逻辑删除在 H2 内存库完成真实执行验证；Oracle / PostgreSQL / SQL Server 等方言仅通过 SQL 组装断言，未在对应真库执行。
+- 全 reactor 测试通过：core 250 项（含 1 项真库冒烟按 `Assume` 跳过）、starter 8 项、codegen 27 项、example 37 项。
+- 逻辑删除在 H2 内存库完成真实执行验证（含 `OR` 条件过滤场景）。
+- **MySQL 真库冒烟已执行**：`MysqlRealDbSmokeTest`（21 项，`-Dtinyjdbc.smoke=true`）在本机 MySQL 上全部通过，其中 `test21LogicDeleteAgainstRealMysql` 覆盖软删除可见性、`OR` 条件不查出 / 不更新已删除行（P0-1）、空条件构造器被拒（P0-2）、`deleteTimeField` 的 `delete_time` 写入，操作对象为独立的临时表 `tiny_jdbc_smoke_logic_user`（跑完即 DROP）。
+- Oracle / PostgreSQL / SQL Server 等方言仍仅通过 SQL 组装断言，未在对应真库执行。
 
 ---
 

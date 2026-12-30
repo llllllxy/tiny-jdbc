@@ -853,9 +853,20 @@ List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, params.toArray()
 
 ## 附录：与逻辑删除的关系
 
-实体上的 `@LogicDelete` 只影响 `BaseDao` / `SqlAssembler` 的自动改写，**`SQL` 构造器不会自动追加逻辑删除条件**，也不会把 `delete()` 改写为 `UPDATE`。
+实体上的 `@LogicDelete` 默认不影响 `SQL` 构造器：**不会自动追加逻辑删除条件**，也不会把 `delete()` 改写为 `UPDATE`。
 
-若实体启用了逻辑删除，使用 `SQL` 构造器或原生 SQL 时需自行在 WHERE 中写明条件，例如：
+可以用 `logicDelete()` 显式开启单表过滤（`SELECT` / `UPDATE` / `DELETE`）：
+
+```java
+SQL.table(User.class)
+        .select(User::getId, User::getUserName)
+        .where(c -> c.eq(User::getStatus, 1))
+        .logicDelete();   // → WHERE (status = ?) AND deleted = ?
+```
+
+- 只支持**单表**；带 JOIN、UNION、`from(subQuery)` 或 `INSERT` 会抛 `TinyJdbcException`，需自行写条件。
+- 字符串表名（`SQL.table("t_user")`）与无 `@LogicDelete` 的实体调用即抛异常。
+- 不调用 `logicDelete()` 时行为不变，可用于查询已删除数据；也可自行在 WHERE 中写明条件：
 
 ```java
 SQL.table(User.class)
@@ -863,6 +874,7 @@ SQL.table(User.class)
         .where(c -> c.eq(User::getStatus, 1).eq("deleted", 0));
 ```
 
+`delete()` 仍是物理 `DELETE`：`logicDelete()` 只追加过滤条件，不会改为软删除，也不会写入 `deleteTimeField` 指定的删除时间字段。
 如需恢复已逻辑删除的记录，同样只能通过原生 SQL 执行 `UPDATE ... SET deleted = 0`。
 
 ---

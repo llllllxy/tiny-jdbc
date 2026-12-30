@@ -83,7 +83,7 @@ tiny-jdbc:
 仓库中的 `tiny-jdbc-example` 是 Spring Boot 2.7 可运行示例，默认 H2 内存库（MySQL 兼容模式），`mvn test` 会启动上下文并覆盖全部示例能力：
 
 ```bash
-mvn -pl tiny-jdbc-example -am test                                # 默认 H2，33 个测试（16 基础 + 5 进阶 + 8 逻辑删除 + 1 SQL 渲染冒烟 + 3 Web 冒烟）
+mvn -pl tiny-jdbc-example -am test                                # 默认 H2，37 个测试（16 基础 + 5 进阶 + 12 逻辑删除 + 1 SQL 渲染冒烟 + 3 Web 冒烟）
 mvn -pl tiny-jdbc-example -am test -Dspring.profiles.active=mysql # 用本地 MySQL 跑同一套用例
 mvn -pl tiny-jdbc-example -am install -DskipTests                 # 首次运行：先把依赖安装到本地仓库
 mvn -pl tiny-jdbc-example spring-boot:run                         # 启动应用（默认 H2，端口 8080）
@@ -94,7 +94,7 @@ mvn -pl tiny-jdbc-example spring-boot:run                         # 启动应用
 | 验证范围 | 方式 | 默认执行 |
 |---|---|---|
 | 内存 SQL 组装 / 行为断言 | `mvn clean test`（core / starter / codegen / example 默认 H2） | ✅ |
-| 真实 MySQL 驱动行为（自增回写、方言分页、事务回滚、类型转换） | `mvn -q -pl tiny-jdbc-core -Dtest=MysqlRealDbSmokeTest -Dtinyjdbc.smoke=true -Dtinyjdbc.smoke.url="jdbc:mysql://127.0.0.1:3306/xxl_job?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai" -Dtinyjdbc.smoke.user=root -Dtinyjdbc.smoke.password=123654 test` | ❌ 需显式开启；仅创建并清理临时表 `tiny_jdbc_smoke_user` |
+| 真实 MySQL 驱动行为（自增回写、方言分页、事务回滚、类型转换、逻辑删除） | `mvn -q -pl tiny-jdbc-core -Dtest=MysqlRealDbSmokeTest -Dtinyjdbc.smoke=true -Dtinyjdbc.smoke.url="jdbc:mysql://127.0.0.1:3306/xxl_job?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai" -Dtinyjdbc.smoke.user=root -Dtinyjdbc.smoke.password=123654 test` | ❌ 需显式开启；仅创建并清理临时表 `tiny_jdbc_smoke_user` 与 `tiny_jdbc_smoke_logic_user` |
 | 真实 MySQL 示例全量 | `mvn -pl tiny-jdbc-example -am test -Dspring.profiles.active=mysql` | ❌ 需本地 MySQL 与环境变量 `MYSQL_USER` / `MYSQL_PASSWORD` |
 | Oracle / DB2 / PostgreSQL / SQL Server 真库 | 维护者手工验证 | ❌ 单测仅断言生成的分页 SQL 文本 |
 
@@ -377,26 +377,74 @@ public class User {
 
 | 属性            | 类型   | 必须指定 | 默认值 | 描述                    |
 | ------------- | ---- | ---- | --- | --------------------- |
-| value         | String | 否   | "1" | 表示「已删除」的值            |
-| notDeleteValue | String | 否   | "0" | 表示「未删除」的值            |
+| value           | String | 否   | "1"  | 表示「已删除」的值                  |
+| notDeleteValue  | String | 否   | "0"  | 表示「未删除」的值                  |
+| deleteTimeField | String | 否   | ""   | 逻辑删除时间字段名（Java 字段名），删除时写入当前时间 |
 
 注解值复用 `ConvertUtils.convert` 按字段类型自动转换（支持 `Integer` / `Long` / `Short` / `Boolean` / `BigDecimal` / `String` 等），
 参数化绑定，不做字符串拼接。`Boolean` 字段下 `"1"` 视为 `true`、`"0"` 视为 `false`。
+
+#### 逻辑删除时间字段（deleteTimeField）
+
+通过 `@LogicDelete(deleteTimeField = "字段名")` 声明一个实体字段记录删除时刻；逻辑删除（delete 转为 UPDATE）时同步把该列更新为当前时间。
+
+```java
+@Column("deleted")
+@LogicDelete(deleteTimeField = "deleteTime")
+private Integer deleted;
+
+@Column("delete_time")
+private LocalDateTime deleteTime;   // 也支持 java.util.Date / Long（毫秒）/ Integer（秒）
+```
+
+| 支持类型 | 写入的值 |
+|---|---|
+| `LocalDateTime` | `LocalDateTime.now()` |
+| `java.util.Date` | `new Date()` |
+| `Long` | 毫秒时间戳 `System.currentTimeMillis()` |
+| `Integer` | 秒时间戳 |
+
+字段不存在、标在 `@Column(exist = false)` 字段上、与逻辑删除字段相同、或类型不在支持范围内，解析元数据时都会抛 `TinyJdbcException`。
+`updateById` 会跳过该字段（与 `deleted` 一样由框架维护）；`insert` 按普通列写入（通常为 NULL）。
 
 **自动改写规则**（仅当实体声明了 `@LogicDelete`）：
 
 | 操作 | 改写结果 |
 |---|---|
-| `insert` / `batchInsert` | 逻辑删除列始终写入 `notDeleteValue`（不受 `ignoreNulls` 影响，也不回写实体字段） |
-| `selectById` / `selectByIds` / `select(entity)` / `select(criteria)` / `selectCount` / `paginate` | 自动追加 `AND deleted = notDeleteValue` |
-| `updateById` / `update(criteria)` | 自动追加 `AND deleted = notDeleteValue`；实体更新跳过逻辑删除字段 |
-| `deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)` | 转为 `UPDATE ... SET deleted = value WHERE ... AND deleted = notDeleteValue` |
+| `insert` / `batchInsert` | 逻辑删除列始终写入 `notDeleteValue`（不受 `ignoreNulls` 影响），并把该值回写到实体字段 |
+| `selectById` / `selectByIds` / `select(entity)` / `select(criteria)` / `selectCount` / `paginate` | 自动追加逻辑删除过滤：`WHERE (原有条件) AND deleted = notDeleteValue` |
+| `updateById` / `update(criteria)` | 同上；`updateById` 的实体更新跳过逻辑删除字段（与逻辑删除时间字段） |
+| `deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)` | 转为 `UPDATE ... SET deleted = value[, delete_time = 当前时间] WHERE (原有条件) AND deleted = notDeleteValue` |
 | `truncate` | 不变（DDL） |
 
 参数顺序保持 SET → WHERE → 逻辑删除 → HAVING；同一条件构造器被 count 与 data 复用时逻辑删除条件只追加一次。
 
-**边界**：逻辑删除只作用于 `BaseDao` / `SqlAssembler` 入口；`SQL` 构造器与原生 SQL 不自动改写，
-需要自行在 WHERE 中加 `deleted = 0`。逻辑删除不会自动过滤已删除记录的「恢复」，如需恢复请使用原生 SQL。
+> 条件构造器中的**用户条件会被整体加括号**：逻辑删除条件固定以 `AND` 追加，若不加括号，
+> 用户写的 `a = ? OR b = ?` 会因 `AND` 优先级更高变成 `a = ? OR (b = ? AND deleted = ?)`，
+> 已删除数据仍会被查出来 / 更新到。空条件构造器的 `update` / `delete` 依然会被拒绝（禁止无条件全表操作）——
+> 逻辑删除条件不能替代用户条件。
+
+**边界**：`BaseDao` / `SqlAssembler` 入口自动改写；`SQL` 构造器默认不自动改写，可显式调用 `logicDelete()` 开启
+（仅单表 `SELECT` / `UPDATE` / `DELETE`，JOIN / UNION / `from(subQuery)` / `INSERT` 会抛 `TinyJdbcException`）；
+`JdbcTemplateHelper` 原生 SQL 不自动改写，需要自行在 WHERE 中加 `deleted = 0`。
+逻辑删除不会自动过滤已删除记录的「恢复」，如需恢复请使用原生 SQL。
+
+**SQL 构造器显式开启逻辑删除**（默认关闭，不调用即保持原行为）：
+
+```java
+List<User> alive = userDao.select(SQL.table(User.class)
+        .select().where(c -> c.eq(User::getStatus, 1))
+        .logicDelete());            // → WHERE (status = ?) AND deleted = ?
+```
+
+`logicDelete()` 只追加过滤条件；`SQL` 构造器的 `delete()` 仍是物理 `DELETE`，不会因 `logicDelete()` 变成软删除。
+
+**已知限制**：
+
+- `updateById` 始终跳过逻辑删除字段：即使实体把 `deleted` 设回 `0` 也不会写回（不报错但不生效），恢复已删除记录请用原生 SQL。
+- `@LogicDelete` 只能标在持久化字段上，标在 `@Column(exist = false)` 字段上会抛 `TinyJdbcException`。
+- `insert` / `batchInsert` 始终写入 `notDeleteValue` 并回写到实体字段，无法通过实体「插入即已删除」；需要该语义请用原生 SQL。
+- 逻辑删除时间字段（`deleteTimeField`）的 `Integer` 类型是秒级时间戳（2038 年溢出），`Long` 为毫秒；精度或年限有要求时用 `LocalDateTime` / `Date`。
 
 
 ## 4、BaseDao CRUD接口说明
