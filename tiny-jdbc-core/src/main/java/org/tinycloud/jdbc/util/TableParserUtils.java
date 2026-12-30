@@ -1,6 +1,7 @@
 package org.tinycloud.jdbc.util;
 
 import org.tinycloud.jdbc.annotation.Column;
+import org.tinycloud.jdbc.annotation.LogicDelete;
 import org.tinycloud.jdbc.annotation.Id;
 import org.tinycloud.jdbc.annotation.Table;
 import org.tinycloud.jdbc.exception.TinyJdbcException;
@@ -188,6 +189,10 @@ public class TableParserUtils {
         Set<String> persistentFieldNames = new HashSet<>(fields.length);
         List<String> columns = new ArrayList<>(fields.length);
         String primaryKeyColumn = null;
+        Field logicDeleteField = null;
+        String logicDeleteColumn = null;
+        Object typedLogicDeleteValue = null;
+        Object typedLogicNotDeleteValue = null;
 
         for (Field field : fields) {
             allFields.add(field);
@@ -222,10 +227,34 @@ public class TableParserUtils {
                     }
                     primaryKeyColumn = column;
                 }
+                LogicDelete logicDeleteAnnotation = field.getAnnotation(LogicDelete.class);
+                if (logicDeleteAnnotation != null) {
+                    if (logicDeleteField != null) {
+                        throw new TinyJdbcException("Only one @LogicDelete is supported, multiple logic delete columns found in class "
+                                + clazz.getName() + ": " + logicDeleteColumn + ", " + column);
+                    }
+                    logicDeleteField = field;
+                    logicDeleteColumn = column;
+                    typedLogicDeleteValue = convertLogicDeleteValue(logicDeleteAnnotation.value(), field.getType(), clazz);
+                    typedLogicNotDeleteValue = convertLogicDeleteValue(logicDeleteAnnotation.notDeleteValue(), field.getType(), clazz);
+                }
             }
         }
         return new TableInfo(clazz, tableName, primaryKeyColumn, allFields, fieldToColumn, columnToField,
-                fieldToField, persistentFieldNames, columns);
+                fieldToField, persistentFieldNames, columns,
+                logicDeleteField, logicDeleteColumn, typedLogicDeleteValue, typedLogicNotDeleteValue);
+    }
+
+    /**
+     * 将 {@code @LogicDelete} 的字符串值按字段类型转换，保证参数化绑定时与列类型匹配。
+     */
+    private static Object convertLogicDeleteValue(String raw, Class<?> fieldType, Class<?> clazz) {
+        try {
+            return ConvertUtils.convert(raw, fieldType);
+        } catch (IllegalArgumentException e) {
+            throw new TinyJdbcException("Invalid @LogicDelete value '" + raw + "' for field type "
+                    + fieldType.getName() + " in class " + clazz.getName(), e);
+        }
     }
 
     /**

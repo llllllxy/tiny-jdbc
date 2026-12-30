@@ -25,6 +25,11 @@ public abstract class Criteria<T> {
     protected boolean nextIsOr;
 
     /**
+     * 是否已追加框架强制的逻辑删除条件，保证同一条件构造器被多个 build 方法复用时幂等。
+     */
+    private boolean logicDeleteConditionAdded;
+
+    /**
      * 查询字段-键
      */
     protected final List<String> selectFields;
@@ -299,6 +304,26 @@ public abstract class Criteria<T> {
         if (params != null) {
             Collections.addAll(this.havingParameters, params);
         }
+    }
+
+    /**
+     * 追加框架强制的逻辑删除条件（固定以 AND 连接），供 {@code SqlAssembler} 组装 SQL 时调用。
+     * <p>
+     * 条件与参数分别进入 {@code conditions} / {@code whereParameters}，因此参数顺序天然保持
+     * SET → WHERE → 逻辑删除 → HAVING，与 SQL 渲染顺序一致；不消费 {@link #nextIsOr} 状态，
+     * 也不会产生悬空 OR。
+     * </p>
+     *
+     * @param column 逻辑删除列名
+     * @param value  「未删除」绑定值
+     */
+    public final void addLogicDeleteCondition(String column, Object value) {
+        if (this.logicDeleteConditionAdded) {
+            return;
+        }
+        this.logicDeleteConditionAdded = true;
+        this.conditions.add(" AND " + this.checkedColumnRef(column) + "=?");
+        this.whereParameters.add(value);
     }
 
     /**

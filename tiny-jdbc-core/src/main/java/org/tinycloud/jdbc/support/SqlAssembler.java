@@ -5,6 +5,7 @@ import org.tinycloud.jdbc.annotation.Column;
 import org.tinycloud.jdbc.annotation.Id;
 import org.tinycloud.jdbc.annotation.IdType;
 import org.tinycloud.jdbc.config.TinyJdbcRuntime;
+import org.tinycloud.jdbc.criteria.Criteria;
 import org.tinycloud.jdbc.criteria.query.LambdaQueryCriteria;
 import org.tinycloud.jdbc.criteria.query.QueryCriteria;
 import org.tinycloud.jdbc.criteria.update.LambdaUpdateCriteria;
@@ -102,6 +103,10 @@ public class SqlAssembler {
                 fieldValue = field.get(object);
             } catch (IllegalArgumentException | IllegalAccessException e) {
                 throw new TinyJdbcException("get field value failed: " + field.getName(), e);
+            }
+            // 逻辑删除字段始终写入「未删除」值，不受 ignoreNulls 影响，避免新记录查不到
+            if (tableInfo.isLogicDelete() && field == tableInfo.getLogicDeleteField()) {
+                fieldValue = tableInfo.getLogicNotDeleteValue();
             }
             // 如果是主键列
             if (idAnnotation != null) {
@@ -217,6 +222,9 @@ public class SqlAssembler {
             Id idAnnotation = field.getAnnotation(Id.class);
             String column = tableInfo.getColumn(field.getName());
             Object value = getFieldValue(field, object);
+            if (tableInfo.isLogicDelete() && field == tableInfo.getLogicDeleteField()) {
+                value = tableInfo.getLogicNotDeleteValue();
+            }
             if (idAnnotation != null) {
                 value = processPrimaryKey(field, value, field.getName(), field.getType(), idAnnotation, object, jdbcTemplate, tinyJdbcRuntime);
                 if (value == null) {
@@ -335,6 +343,10 @@ public class SqlAssembler {
                 continue;
             }
             column = tableInfo.getColumn(field.getName());
+            // 逻辑删除字段不参与实体更新，防止通过实体覆盖删除标记
+            if (tableInfo.isLogicDelete() && field == tableInfo.getLogicDeleteField()) {
+                continue;
+            }
             Object filedValue = null;
             try {
                 filedValue = field.get(object);
@@ -370,6 +382,10 @@ public class SqlAssembler {
                 .append("=?");
 
         parameters.add(whereValues);
+        if (tableInfo.isLogicDelete()) {
+            sql.append(" AND ").append(tableInfo.getLogicDeleteColumn()).append("=?");
+            parameters.add(tableInfo.getLogicNotDeleteValue());
+        }
 
         SqlProvider so = new SqlProvider();
         so.setSql(sql.toString());
@@ -385,6 +401,7 @@ public class SqlAssembler {
      * @return 组装完毕的SqlProvider
      */
     public static <T> SqlProvider buildUpdateByCriteriaSql(UpdateCriteria<T> criteria, Class<?> clazz) {
+        applyLogicDeleteCondition(criteria, clazz);
         String whereSql = criteria.whereSql();
         String updateSql = criteria.updateSql();
         if (StrUtils.isEmpty(whereSql) || !whereSql.contains("WHERE")) {
@@ -409,6 +426,7 @@ public class SqlAssembler {
      * @return 组装完毕的SqlProvider
      */
     public static <T> SqlProvider buildUpdateByLambdaCriteriaSql(LambdaUpdateCriteria<T> criteria, Class<?> clazz) {
+        applyLogicDeleteCondition(criteria, clazz);
         String whereSql = criteria.whereSql();
         String updateSql = criteria.updateSql();
         if (StrUtils.isEmpty(whereSql) || !whereSql.contains("WHERE")) {
@@ -448,6 +466,9 @@ public class SqlAssembler {
                 continue;
             }
             column = tableInfo.getColumn(field.getName());
+            if (tableInfo.isLogicDelete() && field == tableInfo.getLogicDeleteField()) {
+                continue;
+            }
             Object filedValue = null;
             try {
                 filedValue = field.get(object);
@@ -463,10 +484,18 @@ public class SqlAssembler {
         if (StrUtils.isEmpty(whereColumns.toString())) {
             throw new TinyJdbcException("SqlAssembler buildDeleteSql whereColumns can not null!");
         }
-        sql.append("DELETE FROM ");
-        sql.append(tableName);
-        sql.append(" WHERE ");
-        sql.append(whereColumns.toString().replaceFirst("AND", ""));
+        String whereClause = whereColumns.toString().replaceFirst("AND", "");
+        if (tableInfo.isLogicDelete()) {
+            // 逻辑删除转为 UPDATE，SET 参数必须排在 WHERE 参数之前
+            sql.append("UPDATE ").append(tableName)
+                    .append(" SET ").append(tableInfo.getLogicDeleteColumn()).append("=?")
+                    .append(" WHERE ").append(whereClause.trim())
+                    .append(" AND ").append(tableInfo.getLogicDeleteColumn()).append("=?");
+            parameters.add(0, tableInfo.getLogicDeleteValue());
+            parameters.add(tableInfo.getLogicNotDeleteValue());
+        } else {
+            sql.append("DELETE FROM ").append(tableName).append(" WHERE ").append(whereClause);
+        }
 
         SqlProvider so = new SqlProvider();
         so.setSql(sql.toString());
@@ -481,12 +510,28 @@ public class SqlAssembler {
      * @return 组装完毕的SqlProvider
      */
     public static <T> SqlProvider buildDeleteCriteriaSql(UpdateCriteria<T> criteria, Class<?> clazz) {
+        String tableName = TableParserUtils.getTableName(clazz);
+        TableInfo tableInfo = TableParserUtils.getTableInfo(clazz);
+        if (tableInfo.isLogicDelete()) {
+            // 先追加逻辑删除条件，再取 whereSql 与参数，保证 SET → WHERE → 逻辑删除顺序
+            criteria.addLogicDeleteCondition(tableInfo.getLogicDeleteColumn(), tableInfo.getLogicNotDeleteValue());
+            String criteriaSql = criteria.whereSql();
+            if (StrUtils.isEmpty(criteriaSql) || !criteriaSql.contains("WHERE")) {
+                throw new TinyJdbcException("The parameter criteria can not null or empty!");
+            }
+            List<Object> parameters = new ArrayList<>();
+            parameters.add(tableInfo.getLogicDeleteValue());
+            parameters.addAll(criteria.getConditionParameters());
+            SqlProvider so = new SqlProvider();
+            so.setSql("UPDATE " + tableName + " SET " + tableInfo.getLogicDeleteColumn() + "=?" + criteriaSql);
+            so.setParameters(parameters);
+            return so;
+        }
         String criteriaSql = criteria.whereSql();
         if (StrUtils.isEmpty(criteriaSql) || !criteriaSql.contains("WHERE")) {
             throw new TinyJdbcException("The parameter criteria can not null or empty!");
         }
         List<Object> parameters = criteria.getConditionParameters();
-        String tableName = TableParserUtils.getTableName(clazz);
 
         SqlProvider so = new SqlProvider();
         so.setSql("DELETE FROM " + tableName + criteriaSql);
@@ -501,12 +546,27 @@ public class SqlAssembler {
      * @return 组装完毕的SqlProvider
      */
     public static <T> SqlProvider buildDeleteLambdaCriteriaSql(LambdaUpdateCriteria<T> criteria, Class<?> clazz) {
+        String tableName = TableParserUtils.getTableName(clazz);
+        TableInfo tableInfo = TableParserUtils.getTableInfo(clazz);
+        if (tableInfo.isLogicDelete()) {
+            criteria.addLogicDeleteCondition(tableInfo.getLogicDeleteColumn(), tableInfo.getLogicNotDeleteValue());
+            String criteriaSql = criteria.whereSql();
+            if (StrUtils.isEmpty(criteriaSql) || !criteriaSql.contains("WHERE")) {
+                throw new TinyJdbcException("The parameter criteria can not null or empty!");
+            }
+            List<Object> parameters = new ArrayList<>();
+            parameters.add(tableInfo.getLogicDeleteValue());
+            parameters.addAll(criteria.getConditionParameters());
+            SqlProvider so = new SqlProvider();
+            so.setSql("UPDATE " + tableName + " SET " + tableInfo.getLogicDeleteColumn() + "=?" + criteriaSql);
+            so.setParameters(parameters);
+            return so;
+        }
         String criteriaSql = criteria.whereSql();
         if (StrUtils.isEmpty(criteriaSql) || !criteriaSql.contains("WHERE")) {
             throw new TinyJdbcException("The parameter criteria can not null or empty!");
         }
         List<Object> parameters = criteria.getConditionParameters();
-        String tableName = TableParserUtils.getTableName(clazz);
 
         SqlProvider so = new SqlProvider();
         so.setSql("DELETE FROM " + tableName + criteriaSql);
@@ -556,7 +616,8 @@ public class SqlAssembler {
             } catch (IllegalArgumentException | IllegalAccessException e) {
                 throw new TinyJdbcException("get field value failed: " + field.getName(), e);
             }
-            if (filedValue != null) {
+            // 逻辑删除列由框架统一追加条件，不参与实体条件拼接（避免重复占位符）
+            if (filedValue != null && !(tableInfo.isLogicDelete() && field == tableInfo.getLogicDeleteField())) {
                 whereColumns.append("AND ").append(column).append("=? ");
                 parameters.add(filedValue);
             }
@@ -572,7 +633,16 @@ public class SqlAssembler {
         StringBuilder sql = new StringBuilder();
         sql.append("SELECT ").append(tableColumn).append(" FROM ").append(tableName);
         if (StrUtils.isNotEmpty(whereColumns.toString())) {
-            sql.append(" WHERE ").append(whereColumns.toString().replaceFirst("AND", ""));
+            if (tableInfo.isLogicDelete()) {
+                sql.append(" WHERE ").append(whereColumns.toString().replaceFirst("AND", "").trim())
+                        .append(" AND ").append(tableInfo.getLogicDeleteColumn()).append("=?");
+                parameters.add(tableInfo.getLogicNotDeleteValue());
+            } else {
+                sql.append(" WHERE ").append(whereColumns.toString().replaceFirst("AND", ""));
+            }
+        } else if (tableInfo.isLogicDelete()) {
+            sql.append(" WHERE ").append(tableInfo.getLogicDeleteColumn()).append("=?");
+            parameters.add(tableInfo.getLogicNotDeleteValue());
         }
         SqlProvider so = new SqlProvider();
         so.setSql(sql.toString());
@@ -595,7 +665,14 @@ public class SqlAssembler {
         List<Object> parameters = new ArrayList<>();
         parameters.add(id);
         SqlProvider so = new SqlProvider();
-        so.setSql("SELECT " + tableColumn + " FROM " + tableName + " WHERE " + primaryKeyColumn + "=?");
+        StringBuilder sql = new StringBuilder("SELECT ").append(tableColumn)
+                .append(" FROM ").append(tableName)
+                .append(" WHERE ").append(primaryKeyColumn).append("=?");
+        if (tableInfo.isLogicDelete()) {
+            sql.append(" AND ").append(tableInfo.getLogicDeleteColumn()).append("=?");
+            parameters.add(tableInfo.getLogicNotDeleteValue());
+        }
+        so.setSql(sql.toString());
         so.setParameters(parameters);
         return so;
     }
@@ -624,6 +701,10 @@ public class SqlAssembler {
 
         // 防御性拷贝：避免调用方后续修改原列表导致占位符与参数数量不匹配
         List<Object> parameters = new ArrayList<>(ids);
+        if (tableInfo.isLogicDelete()) {
+            sql.append(" AND ").append(tableInfo.getLogicDeleteColumn()).append("=?");
+            parameters.add(tableInfo.getLogicNotDeleteValue());
+        }
         SqlProvider so = new SqlProvider();
         so.setSql(sql.toString());
         so.setParameters(parameters);
@@ -644,7 +725,14 @@ public class SqlAssembler {
         List<Object> parameters = new ArrayList<>();
         parameters.add(id);
         SqlProvider so = new SqlProvider();
-        so.setSql("DELETE FROM " + tableName + " WHERE " + primaryKeyColumn + "=?");
+        if (tableInfo.isLogicDelete()) {
+            parameters.add(0, tableInfo.getLogicDeleteValue());
+            parameters.add(tableInfo.getLogicNotDeleteValue());
+            so.setSql("UPDATE " + tableName + " SET " + tableInfo.getLogicDeleteColumn() + "=?"
+                    + " WHERE " + primaryKeyColumn + "=? AND " + tableInfo.getLogicDeleteColumn() + "=?");
+        } else {
+            so.setSql("DELETE FROM " + tableName + " WHERE " + primaryKeyColumn + "=?");
+        }
         so.setParameters(parameters);
         return so;
     }
@@ -661,13 +749,25 @@ public class SqlAssembler {
         String tableName = TableParserUtils.getTableName(clazz);
         TableInfo tableInfo = TableParserUtils.getTableInfo(clazz);
         String primaryKeyColumn = requirePrimaryKeyColumn(tableInfo);
-        StringBuilder sql = new StringBuilder();
-        sql.append("DELETE FROM ").append(tableName).append(" WHERE ").append(primaryKeyColumn).append(" IN ");
         // 构建 IN 查询的 SQL 语句
         String placeholders = IntStream.range(0, ids.size()).mapToObj(i -> "?").collect(Collectors.joining(",", "(", ")"));
-        sql.append(placeholders);
         // 防御性拷贝：避免调用方后续修改原列表导致占位符与参数数量不匹配
         List<Object> parameters = new ArrayList<>(ids);
+        if (tableInfo.isLogicDelete()) {
+            parameters.add(0, tableInfo.getLogicDeleteValue());
+            parameters.add(tableInfo.getLogicNotDeleteValue());
+            StringBuilder updateSql = new StringBuilder("UPDATE ").append(tableName)
+                    .append(" SET ").append(tableInfo.getLogicDeleteColumn()).append("=? WHERE ")
+                    .append(primaryKeyColumn).append(" IN ")
+                    .append(placeholders)
+                    .append(" AND ").append(tableInfo.getLogicDeleteColumn()).append("=?");
+            SqlProvider so = new SqlProvider();
+            so.setSql(updateSql.toString());
+            so.setParameters(parameters);
+            return so;
+        }
+        StringBuilder sql = new StringBuilder("DELETE FROM ").append(tableName)
+                .append(" WHERE ").append(primaryKeyColumn).append(" IN ").append(placeholders);
         SqlProvider so = new SqlProvider();
         so.setSql(sql.toString());
         so.setParameters(parameters);
@@ -682,6 +782,7 @@ public class SqlAssembler {
      * @return 组装完毕的SqlProvider
      */
     public static <T> SqlProvider buildSelectCriteriaSql(QueryCriteria<T> criteria, Class<?> clazz) {
+        applyLogicDeleteCondition(criteria, clazz);
         String tableName = TableParserUtils.getTableName(clazz);
         String tableColumn = criteria.selectSql();
         if (StrUtils.isEmpty(tableColumn)) {
@@ -706,6 +807,7 @@ public class SqlAssembler {
      * @return 组装完毕的SqlProvider
      */
     public static <T> SqlProvider buildSelectLambdaCriteriaSql(LambdaQueryCriteria<T> lambdaCriteria, Class<?> clazz) {
+        applyLogicDeleteCondition(lambdaCriteria, clazz);
         String tableName = TableParserUtils.getTableName(clazz);
         String tableColumn = lambdaCriteria.selectSql();
         if (StrUtils.isEmpty(tableColumn)) {
@@ -730,6 +832,7 @@ public class SqlAssembler {
      * @return 组装完毕的SqlProvider
      */
     public static <T> SqlProvider buildSelectCountCriteriaSql(QueryCriteria<T> criteria, Class<?> clazz) {
+        applyLogicDeleteCondition(criteria, clazz);
         String tableName = TableParserUtils.getTableName(clazz);
         String conditionSql = criteria.whereGroupByHavingSql();
         String countSql;
@@ -751,6 +854,7 @@ public class SqlAssembler {
      * @return 组装完毕的SqlProvider
      */
     public static <T> SqlProvider buildSelectCountLambdaCriteriaSql(LambdaQueryCriteria<T> lambdaCriteria, Class<?> clazz) {
+        applyLogicDeleteCondition(lambdaCriteria, clazz);
         String tableName = TableParserUtils.getTableName(clazz);
         String conditionSql = lambdaCriteria.whereGroupByHavingSql();
         String countSql;
@@ -778,5 +882,15 @@ public class SqlAssembler {
             throw new TinyJdbcException("Please correctly set the primary key attribute column!");
         }
         return primaryKeyColumn;
+    }
+
+    /**
+     * 为条件构造器追加框架强制的逻辑删除条件，参数顺序由 Criteria 自身保证（WHERE → HAVING）。
+     */
+    private static void applyLogicDeleteCondition(Criteria<?> criteria, Class<?> clazz) {
+        TableInfo tableInfo = TableParserUtils.getTableInfo(clazz);
+        if (tableInfo.isLogicDelete()) {
+            criteria.addLogicDeleteCondition(tableInfo.getLogicDeleteColumn(), tableInfo.getLogicNotDeleteValue());
+        }
     }
 }

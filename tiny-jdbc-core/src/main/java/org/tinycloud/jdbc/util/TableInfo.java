@@ -74,10 +74,32 @@ public final class TableInfo {
      */
     private final List<String> columns;
 
+    /**
+     * 逻辑删除字段；实体未声明 {@code @LogicDelete} 时为 null。
+     */
+    private final Field logicDeleteField;
+
+    /**
+     * 逻辑删除列名；实体未声明 {@code @LogicDelete} 时为 null。
+     */
+    private final String logicDeleteColumn;
+
+    /**
+     * 按字段类型转换后的「已删除」值，供参数化绑定使用。
+     */
+    private final Object typedLogicDeleteValue;
+
+    /**
+     * 按字段类型转换后的「未删除」值，供参数化绑定使用。
+     */
+    private final Object typedLogicNotDeleteValue;
+
     TableInfo(Class<?> entityClass, String tableName, String primaryKeyColumn,
               List<Field> allFields, Map<String, String> fieldToColumn,
               Map<String, Field> columnToField, Map<String, Field> fieldToField,
-              Set<String> persistentFieldNames, List<String> columns) {
+              Set<String> persistentFieldNames, List<String> columns,
+              Field logicDeleteField, String logicDeleteColumn,
+              Object typedLogicDeleteValue, Object typedLogicNotDeleteValue) {
         this.entityClass = entityClass;
         this.tableName = tableName;
         this.primaryKeyColumn = primaryKeyColumn;
@@ -87,6 +109,10 @@ public final class TableInfo {
         this.fieldToField = Collections.unmodifiableMap(fieldToField);
         this.persistentFieldNames = Collections.unmodifiableSet(persistentFieldNames);
         this.columns = Collections.unmodifiableList(columns);
+        this.logicDeleteField = logicDeleteField;
+        this.logicDeleteColumn = logicDeleteColumn;
+        this.typedLogicDeleteValue = typedLogicDeleteValue;
+        this.typedLogicNotDeleteValue = typedLogicNotDeleteValue;
     }
 
     public Class<?> getEntityClass() {
@@ -165,5 +191,37 @@ public final class TableInfo {
      */
     public Map<String, Field> getColumnToFieldMap() {
         return columnToField;
+    }
+
+    /**
+     * 实体是否启用逻辑删除。
+     */
+    public boolean isLogicDelete() {
+        return this.logicDeleteColumn != null;
+    }
+
+    public Field getLogicDeleteField() {
+        return this.logicDeleteField;
+    }
+
+    /**
+     * 逻辑删除列名；未声明 {@code @LogicDelete} 时返回 null。
+     */
+    public String getLogicDeleteColumn() {
+        return this.logicDeleteColumn;
+    }
+
+    /**
+     * 「已删除」绑定值（已按字段类型转换）。
+     */
+    public Object getLogicDeleteValue() {
+        return this.typedLogicDeleteValue;
+    }
+
+    /**
+     * 「未删除」绑定值（已按字段类型转换）。
+     */
+    public Object getLogicNotDeleteValue() {
+        return this.typedLogicNotDeleteValue;
     }
 }
