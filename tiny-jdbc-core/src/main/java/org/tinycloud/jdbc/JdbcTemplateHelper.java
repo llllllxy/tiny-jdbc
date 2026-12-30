@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.tinycloud.jdbc.config.TinyJdbcRuntime;
 import org.tinycloud.jdbc.page.*;
 import org.tinycloud.jdbc.sql.SQL;
+import org.tinycloud.jdbc.support.SqlProvider;
 import org.tinycloud.jdbc.util.ArrayUtils;
 import org.tinycloud.jdbc.util.DataAccessUtils;
 import org.tinycloud.jdbc.util.TableRowMapper;
@@ -227,7 +228,8 @@ public class JdbcTemplateHelper {
      * @return 执行 SQL 语句后受影响的行数
      */
     public int execute(SQL<?> sql) {
-        return execute(sql.toSql(), sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return execute(provider.getSql(), provider.getParameters().toArray());
     }
 
     /**
@@ -239,7 +241,8 @@ public class JdbcTemplateHelper {
      * @return 执行插入操作后受影响的行数
      */
     public int insert(SQL<?> sql) {
-        return insert(sql.toSql(), sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return insert(provider.getSql(), provider.getParameters().toArray());
     }
 
     /**
@@ -251,7 +254,8 @@ public class JdbcTemplateHelper {
      * @return 执行更新操作后受影响的行数
      */
     public int update(SQL<?> sql) {
-        return update(sql.toSql(), sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return update(provider.getSql(), provider.getParameters().toArray());
     }
 
     /**
@@ -263,7 +267,8 @@ public class JdbcTemplateHelper {
      * @return 执行删除操作后受影响的行数
      */
     public int delete(SQL<?> sql) {
-        return delete(sql.toSql(), sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return delete(provider.getSql(), provider.getParameters().toArray());
     }
 
     /**
@@ -277,7 +282,8 @@ public class JdbcTemplateHelper {
      * @return 包含查询结果的对象列表
      */
     public <F> List<F> select(SQL<F> sql, Class<F> clazz) {
-        return select(sql.toSql(), clazz, sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return select(provider.getSql(), clazz, provider.getParameters().toArray());
     }
 
     /**
@@ -292,7 +298,8 @@ public class JdbcTemplateHelper {
      * @return 包含分页信息和查询结果的分页对象
      */
     public <F> Page<F> paginate(SQL<F> sql, Class<F> clazz, Page<F> page) {
-        return paginate(sql.toSql(), clazz, page, sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return paginate(provider.getSql(), clazz, page, provider.getParameters().toArray());
     }
 
     /**
@@ -306,7 +313,8 @@ public class JdbcTemplateHelper {
      * @return 查询结果中的单个对象
      */
     public <F> F selectForObject(SQL<F> sql, Class<F> clazz) {
-        return selectForObject(sql.toSql(), clazz, sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return selectForObject(provider.getSql(), clazz, provider.getParameters().toArray());
     }
 
     /**

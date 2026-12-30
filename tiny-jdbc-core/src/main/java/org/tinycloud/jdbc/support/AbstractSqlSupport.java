@@ -318,32 +318,38 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
 
     @Override
     public int update(SQL<T> sql) {
-        return this.update(sql.toSql(), sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return this.update(provider.getSql(), provider.getParameters().toArray());
     }
 
     @Override
     public List<T> select(SQL<T> sql) {
-        return this.select(sql.toSql(), sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return this.select(provider.getSql(), provider.getParameters().toArray());
     }
 
     @Override
     public <F> List<F> select(SQL<T> sql, Class<F> clazz) {
-        return this.select(sql.toSql(), clazz, sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return this.select(provider.getSql(), clazz, provider.getParameters().toArray());
     }
 
     @Override
     public Page<T> paginate(SQL<T> sql, Page<T> page) {
-        return this.paginate(sql.toSql(), page, sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return this.paginate(provider.getSql(), page, provider.getParameters().toArray());
     }
 
     @Override
     public <F> Page<F> paginate(SQL<T> sql, Class<F> clazz, Page<F> page) {
-        return this.paginate(sql.toSql(), clazz, page, sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return this.paginate(provider.getSql(), clazz, page, provider.getParameters().toArray());
     }
 
     @Override
     public <F> F selectOneObject(SQL<T> sql, Class<F> clazz) {
-        return this.selectOneObject(sql.toSql(), clazz, sql.getParameters().toArray());
+        SqlProvider provider = sql.toSqlProvider();
+        return this.selectOneObject(provider.getSql(), clazz, provider.getParameters().toArray());
     }
 
     // ======================== IObjectSupport实现开始 ========================

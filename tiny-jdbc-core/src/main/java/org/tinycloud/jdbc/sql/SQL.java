@@ -6,6 +6,7 @@ import org.tinycloud.jdbc.exception.TinyJdbcException;
 import org.tinycloud.jdbc.sql.enums.ClauseState;
 import org.tinycloud.jdbc.sql.enums.Operation;
 import org.tinycloud.jdbc.sql.enums.SqlJoinType;
+import org.tinycloud.jdbc.support.SqlProvider;
 import org.tinycloud.jdbc.util.LambdaUtils;
 import org.tinycloud.jdbc.util.SqlIdentifierUtils;
 
@@ -729,6 +730,23 @@ public class SQL<T> {
 
     public List<Object> getParameters() {
         return render().parameters();
+    }
+
+    /**
+     * 一次性渲染 SQL 文本与参数，供框架内部同时需要两者时使用，避免重复渲染。
+     * <p>
+     * 不缓存渲染结果：每次调用都按当前状态重新渲染，因此不存在缓存失效问题，
+     * 后续继续链式追加条件也不会读到过期内容。
+     * </p>
+     *
+     * @return 包含 SQL 文本与参数列表的 {@link SqlProvider}
+     */
+    public SqlProvider toSqlProvider() {
+        RenderedSql rendered = render();
+        SqlProvider provider = new SqlProvider();
+        provider.setSql(rendered.sql());
+        provider.setParameters(rendered.parameters());
+        return provider;
     }
 
     private RenderedSql render() {
