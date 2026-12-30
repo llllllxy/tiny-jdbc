@@ -58,6 +58,7 @@ class ExampleWebSmokeTest {
                 "/users/raw/single-column",
                 "/users/raw/one-object",
                 "/users/raw/page-map?pageNo=1&pageSize=2",
+                "/logic-users",
                 "/users/group",
                 "/users/raw/count",
                 "/users/custom-id",

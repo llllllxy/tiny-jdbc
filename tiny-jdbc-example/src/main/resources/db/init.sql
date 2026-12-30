@@ -43,3 +43,12 @@ CREATE TABLE sys_generated_id (
     id           VARCHAR(64)  NOT NULL PRIMARY KEY COMMENT '生成的主键',
     user_name    VARCHAR(64)  COMMENT '用户名'
 ) COMMENT = '内置主键策略示例表';
+
+-- 逻辑删除示例表
+DROP TABLE IF EXISTS sys_logic_user;
+CREATE TABLE sys_logic_user (
+    id           BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    user_name    VARCHAR(64)  COMMENT '用户名',
+    status       INT          COMMENT '状态',
+    deleted      INT          DEFAULT 0 COMMENT '逻辑删除标记：0未删除 1已删除'
+) COMMENT = '逻辑删除示例表';

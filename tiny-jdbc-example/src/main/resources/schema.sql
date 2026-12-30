@@ -38,3 +38,12 @@ CREATE TABLE sys_generated_id (
     id VARCHAR(64) PRIMARY KEY,
     user_name VARCHAR(64)
 );
+
+-- 逻辑删除示例表
+DROP TABLE IF EXISTS sys_logic_user;
+CREATE TABLE sys_logic_user (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_name VARCHAR(64),
+    status INT,
+    deleted INT DEFAULT 0
+);
