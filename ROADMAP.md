@@ -9,7 +9,7 @@
 | 版本 | 主题 | 公共 API 兼容性 | 技术基线 | 核心产出 |
 |---|---|---|---|---|
 | **2.0.5**（已完成，未发布） | 测试与验证补强 + 现有功能优化 | ✅ 完全兼容 | Java 8 / Boot 2.7 | starter 自动配置测试、codegen 配置测试、`SQL.toSqlProvider()` 无状态单次渲染、空目录清理 |
-| **2.1.0** | 逻辑删除 + 乐观锁 + 批量更新/删除增强 | ✅ 兼容新增（注解与新 API） | Java 8 / Boot 2.7 | `@LogicDelete`、`@Version`、`updateByIds` / `updateBatch` / `deleteBatch` |
+| **2.1.0**（进行中） | 逻辑删除 + 乐观锁 + 批量更新/删除增强 | ✅ 兼容新增（注解与新 API） | Java 8 / Boot 2.7 | `@LogicDelete`（已完成）、`@Version`、`updateByIds` / `updateBatch` / `deleteBatch` |
 | **2.2.0** | Spring Boot 3 / Java 17 基线 | ❌ 破坏性（主版本） | Java 17 / Boot 3.x | `jakarta.*` 迁移、基线升级、2.x 遗留清理 |
 
 ---
@@ -78,12 +78,12 @@
 
 ### 2.1.1 逻辑删除
 
-- [ ] **注解与元数据**
-  - 新增 `annotation/LogicDelete.java`（可标注在字段上，或扩展 `@Table` 增加配置属性，二选一，设计评审时定稿）
-  - 涉及：`TableInfo.java`、`TableParserUtils.java`（解析时识别逻辑删除列与「已删除」值，默认 `1`，未删除值默认 `0`）
-  - 支持全局配置 `tiny-jdbc.logic-delete-value` / `tiny-jdbc.logic-not-delete-value`（`TinyJdbcProperties` + `TinyJdbcRuntime`）
+- [x] **注解与元数据**
+  - 新增 `annotation/LogicDelete.java`：字段级注解，`value = "1"`、`notDeleteValue = "0"`，按字段类型转换绑定值
+  - `TableInfo` / `TableParserUtils` 解析并缓存逻辑删除元数据，重复 `@LogicDelete` 抛明确异常
+  - 全局配置 `tiny-jdbc.logic-delete-value`：已评估暂不实施（`SqlAssembler` 为静态无状态，引入全局配置会破坏上下文隔离）
 
-- [ ] **SQL 组装全路径改造**
+- [x] **SQL 组装全路径改造**
   - 涉及：`SqlAssembler.java` 全部 `build*` 方法（18 个），逐条核对：
     - `buildSelect*` / `buildSelectCount*`：自动追加 `AND deleted = 0`（已有 WHERE 用 `AND`，无 WHERE 用 `WHERE`）
     - `buildDelete*` / `buildDeleteById*`：转为 `UPDATE ... SET deleted = 1 WHERE ... AND deleted = 0`
@@ -92,8 +92,8 @@
     - `SQL` 构造器与 `JdbcTemplateHelper` 原生 SQL：明确「不自动改写」，在 README 写明边界
   - 必须与 `Criteria` 的 WHERE / HAVING 参数顺序（`getConditionParameters()`）兼容，防止参数错位
 
-- [ ] **回归测试与文档**
-  - 新增 `LogicDeleteVerifyMain`：覆盖 18 个 `build*` 方法、count 与分页一致性、参数顺序、关闭逻辑删除时的行为
+- [x] **回归测试与文档**
+  - 新增 `LogicDeleteVerifyMain`（11 项）：覆盖 18 个 `build*` 方法、count 与分页一致性、参数顺序、关闭逻辑删除时的行为
   - `ExampleApplicationTest` 增加真实 H2 用例；README 与 SQL.md 增加「逻辑删除」章节与用法边界
   - 验收：core 全量 + example H2 全通过，真库行为如实标注验证范围
 

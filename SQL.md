@@ -851,6 +851,22 @@ List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, params.toArray()
 
 ---
 
+## 附录：与逻辑删除的关系
+
+实体上的 `@LogicDelete` 只影响 `BaseDao` / `SqlAssembler` 的自动改写，**`SQL` 构造器不会自动追加逻辑删除条件**，也不会把 `delete()` 改写为 `UPDATE`。
+
+若实体启用了逻辑删除，使用 `SQL` 构造器或原生 SQL 时需自行在 WHERE 中写明条件，例如：
+
+```java
+SQL.table(User.class)
+        .select(User::getId, User::getUserName)
+        .where(c -> c.eq(User::getStatus, 1).eq("deleted", 0));
+```
+
+如需恢复已逻辑删除的记录，同样只能通过原生 SQL 执行 `UPDATE ... SET deleted = 0`。
+
+---
+
 ## 附录：FuncBuilder 可用函数
 
 > 多数函数都提供 `FuncExpr` 重载，可嵌套（如 `year(now())`）。任意函数也可用通用入口 `func(name, args...)` 组合。

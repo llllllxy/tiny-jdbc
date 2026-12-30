@@ -2,6 +2,44 @@
 
 本文件依据 Git 标签、版本发布提交及对应代码差异整理。每个版本均给出可回溯的发布锚点；标记为“升级必读”的版本包含已确认的 API 或包路径迁移。
 
+## 2.1.0（未发布）
+
+> 升级路径：2.0.5 → 2.1.0 ｜ 主题：逻辑删除（乐观锁、批量更新/删除增强待续）
+
+### 类型概览
+
+| 维度 | 内容 |
+|------|------|
+| 新增特性 | `@LogicDelete` 注解：实体级逻辑删除，DAO 与条件构造器自动改写 SQL |
+| 兼容性 | ✅ 完全兼容，仅新增注解、元数据字段与 `Criteria.addLogicDeleteCondition`，不修改已有公共方法签名与语义 |
+| 测试 | 新增 `LogicDeleteVerifyMain`（11 项）、`ExampleLogicDeleteTest`（8 项 H2 真实执行）与 `ExampleLogicDeleteWebSmokeTest`（1 项 Web 端到端）；全 reactor 通过 |
+
+### 新增特性
+
+- **`@LogicDelete` 逻辑删除**：标注在实体字段上（每实体最多一个），默认 `value = "1"`（已删除）、`notDeleteValue = "0"`（未删除）。注解值按字段类型自动转换为 `Integer` / `Long` / `Short` / `Boolean` / `BigDecimal` / `String` 等（复用 `ConvertUtils.convert`），参数化绑定，不做字符串拼接；`Boolean` 字段下 `"1"` 视为 `true`、`"0"` 视为 `false`。
+  - **自动改写规则**（仅对声明了 `@LogicDelete` 的实体生效）：
+    - `insert` / `batchInsert`：逻辑删除列始终写入 `notDeleteValue`，不受 `ignoreNulls` 影响，也不回写实体字段；
+    - `selectById` / `selectByIds` / `select(entity)` / `select(criteria)` / `selectCount` / `paginate`：自动追加 `AND deleted = notDeleteValue`；
+    - `updateById` / `update(criteria)`：自动追加 `AND deleted = notDeleteValue`；实体更新跳过逻辑删除字段，防止通过实体覆盖删除标记；
+    - `deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)`：转为 `UPDATE ... SET deleted = value WHERE ... AND deleted = notDeleteValue`。
+  - **参数顺序**：保持 SET → WHERE → 逻辑删除 → HAVING；同一条件构造器被 count 与 data 复用时逻辑删除条件只追加一次（`Criteria.addLogicDeleteCondition` 幂等）。
+  - **用法边界**：逻辑删除只作用于 `BaseDao` / `SqlAssembler` 入口；`SQL` 构造器与原生 SQL 不自动改写，需要自行在 WHERE 中加 `deleted = 0`；恢复已删除记录请使用原生 SQL。
+  - **设计取舍**：未引入全局 `tiny-jdbc.logic-delete-value` 配置——`SqlAssembler` 为静态无状态设计，引入全局配置会破坏 2.0.x 的上下文隔离模型；每个实体通过注解显式声明删除值，语义更清晰。
+
+### 测试
+
+- `LogicDeleteVerifyMain`（11 项）：覆盖 `SqlAssembler` 全部 `build*` 方法、参数顺序（含 HAVING 交错、count 与 data 复用幂等）、自定义删除值、字段类型转换、多注解/非法值校验、无注解实体不变。
+- `ExampleLogicDeleteTest`（8 项）：H2 内存库真实执行，覆盖全部读写入口、软删除后 count/exists/paginate 一致性、HAVING 交错参数顺序、SQL 构造器边界、更新路径只影响未删除行、批量插入默认未删除。
+- `ExampleLogicDeleteWebSmokeTest`（1 项）：MockMvc 端到端 POST → GET → DELETE → GET/PUT 验证，并用原生 SQL 确认数据库行仍在且 `deleted=1`。
+- `LogicDeleteController` 与 `ExampleWebSmokeTest` 同步补充 `/logic-users` 只读接口冒烟。连续 3 轮重复执行 example 模块无状态污染；反向禁用 `deleteById` 的逻辑删除分支后 core 3 项、example 5 项测试立即失败。
+
+### 验证
+
+- 全 reactor `mvn clean test` 通过：core 239 项（含 1 项真库冒烟按 `Assume` 跳过）、starter 8 项、codegen 27 项、example 33 项。
+- 逻辑删除在 H2 内存库完成真实执行验证；Oracle / PostgreSQL / SQL Server 等方言仅通过 SQL 组装断言，未在对应真库执行。
+
+---
+
 ## 2.0.5（未发布）
 
 > 升级路径：2.0.4 → 2.0.5 ｜ 主题：测试与验证补强 + 现有功能优化

@@ -10,6 +10,7 @@
 ### 文档导航
 
 - [快速开始](#2快速开始)：引入依赖、基础配置、实体与 DAO 定义。
+- [逻辑删除](#logicdelete)：`@LogicDelete` 注解与自动改写规则。
 - [事务与批量边界](#事务与批量边界)：事务由业务层控制、批量返回值语义。
 - [示例工程](#示例工程)：Spring Boot 2.7 可运行示例（默认 H2，可切 MySQL）。
 - [多数据源与分页方言边界](#多数据源与分页方言边界)：路由 DataSource、事务内切库限制与方言识别规则。
@@ -82,7 +83,7 @@ tiny-jdbc:
 仓库中的 `tiny-jdbc-example` 是 Spring Boot 2.7 可运行示例，默认 H2 内存库（MySQL 兼容模式），`mvn test` 会启动上下文并覆盖全部示例能力：
 
 ```bash
-mvn -pl tiny-jdbc-example -am test                                # 默认 H2，24 个测试（16 基础 + 5 进阶 + 1 SQL 渲染冒烟 + 2 Web 冒烟）
+mvn -pl tiny-jdbc-example -am test                                # 默认 H2，33 个测试（16 基础 + 5 进阶 + 8 逻辑删除 + 1 SQL 渲染冒烟 + 3 Web 冒烟）
 mvn -pl tiny-jdbc-example -am test -Dspring.profiles.active=mysql # 用本地 MySQL 跑同一套用例
 mvn -pl tiny-jdbc-example -am install -DskipTests                 # 首次运行：先把依赖安装到本地仓库
 mvn -pl tiny-jdbc-example spring-boot:run                         # 启动应用（默认 H2，端口 8080）
@@ -119,6 +120,7 @@ MySQL 连接与建表脚本：
 | 自定义 SPI | 自定义 ID 生成器、插入/更新/条件更新自动填充、`@Order` SQL 拦截器 | `config/` 包、`ExampleMetaObjectHandler` |
 | 手工获取 ID | 注入 `TinyJdbcRuntime` 取雪花 ID；`ObjectId` / UUID / NanoId / ULID | `nextSnowflakeId()` / `nextOtherIds()` |
 | 内置主键策略 | `ASSIGN_ID` / `UUID` / `OBJECT_ID` / `NANO_ID` / `ULID` 五种实体主键策略，插入即回写 | `SnowflakeIdUser` / `UuidIdUser` 等实体与 `insert*User()` |
+| 逻辑删除 | `@LogicDelete` 注解，删除转 UPDATE、查询自动过滤；覆盖全部 DAO 与 Web 端到端 | `LogicDeleteUser` / `LogicDeleteUserDao` / `ExampleLogicDeleteTest` / `ExampleLogicDeleteWebSmokeTest` |
 | 事务 | 业务层 `@Transactional` 提交与回滚两种示范，框架不创建事务边界 | `createWithAudit()` / `createWithAuditRollback()` |
 
 该模块已配置跳过 `maven-deploy-plugin` / `central-publishing` / `gpg` / `source` / `javadoc`，`mvn clean deploy` 不会把它发布到仓库。
@@ -352,6 +354,49 @@ public class UploadFile implements Serializable {
 | 属性    | 类型     | 必须指定 | 默认值 | 描述       |
 | ----- | ------ | ---- | --- | -------- |
 | value | String | 是    | ""  | 对应数据库字段名 |
+
+
+#### @LogicDelete
+
+- 描述：逻辑删除标记，标注在实体字段上后，`BaseDao` / `SqlAssembler` 自动改写该实体的 SQL
+- 使用位置：实体类属性（每个实体最多一个）
+
+```java
+@Table("sys_user")
+public class User {
+
+    @Id(idType = IdType.AUTO_INCREMENT)
+    @Column("id")
+    private Long id;
+
+    @Column("deleted")
+    @LogicDelete(value = "1", notDeleteValue = "0")
+    private Integer deleted;
+}
+```
+
+| 属性            | 类型   | 必须指定 | 默认值 | 描述                    |
+| ------------- | ---- | ---- | --- | --------------------- |
+| value         | String | 否   | "1" | 表示「已删除」的值            |
+| notDeleteValue | String | 否   | "0" | 表示「未删除」的值            |
+
+注解值复用 `ConvertUtils.convert` 按字段类型自动转换（支持 `Integer` / `Long` / `Short` / `Boolean` / `BigDecimal` / `String` 等），
+参数化绑定，不做字符串拼接。`Boolean` 字段下 `"1"` 视为 `true`、`"0"` 视为 `false`。
+
+**自动改写规则**（仅当实体声明了 `@LogicDelete`）：
+
+| 操作 | 改写结果 |
+|---|---|
+| `insert` / `batchInsert` | 逻辑删除列始终写入 `notDeleteValue`（不受 `ignoreNulls` 影响，也不回写实体字段） |
+| `selectById` / `selectByIds` / `select(entity)` / `select(criteria)` / `selectCount` / `paginate` | 自动追加 `AND deleted = notDeleteValue` |
+| `updateById` / `update(criteria)` | 自动追加 `AND deleted = notDeleteValue`；实体更新跳过逻辑删除字段 |
+| `deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)` | 转为 `UPDATE ... SET deleted = value WHERE ... AND deleted = notDeleteValue` |
+| `truncate` | 不变（DDL） |
+
+参数顺序保持 SET → WHERE → 逻辑删除 → HAVING；同一条件构造器被 count 与 data 复用时逻辑删除条件只追加一次。
+
+**边界**：逻辑删除只作用于 `BaseDao` / `SqlAssembler` 入口；`SQL` 构造器与原生 SQL 不自动改写，
+需要自行在 WHERE 中加 `deleted = 0`。逻辑删除不会自动过滤已删除记录的「恢复」，如需恢复请使用原生 SQL。
 
 
 ## 4、BaseDao CRUD接口说明
