@@ -82,14 +82,25 @@ tiny-jdbc:
 仓库中的 `tiny-jdbc-example` 是 Spring Boot 2.7 可运行示例，默认 H2 内存库（MySQL 兼容模式），`mvn test` 会启动上下文并覆盖全部示例能力：
 
 ```bash
-mvn -pl tiny-jdbc-example -am test                                # 默认 H2，23 个测试（16 个基础用例 + 5 个进阶用例 + 2 个 Web 冒烟）
+mvn -pl tiny-jdbc-example -am test                                # 默认 H2，24 个测试（16 基础 + 5 进阶 + 1 SQL 渲染冒烟 + 2 Web 冒烟）
 mvn -pl tiny-jdbc-example -am test -Dspring.profiles.active=mysql # 用本地 MySQL 跑同一套用例
 mvn -pl tiny-jdbc-example -am install -DskipTests                 # 首次运行：先把依赖安装到本地仓库
 mvn -pl tiny-jdbc-example spring-boot:run                         # 启动应用（默认 H2，端口 8080）
 ```
 
+#### 真库验证矩阵
+
+| 验证范围 | 方式 | 默认执行 |
+|---|---|---|
+| 内存 SQL 组装 / 行为断言 | `mvn clean test`（core / starter / codegen / example 默认 H2） | ✅ |
+| 真实 MySQL 驱动行为（自增回写、方言分页、事务回滚、类型转换） | `mvn -q -pl tiny-jdbc-core -Dtest=MysqlRealDbSmokeTest -Dtinyjdbc.smoke=true -Dtinyjdbc.smoke.url="jdbc:mysql://127.0.0.1:3306/xxl_job?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai" -Dtinyjdbc.smoke.user=root -Dtinyjdbc.smoke.password=123654 test` | ❌ 需显式开启；仅创建并清理临时表 `tiny_jdbc_smoke_user` |
+| 真实 MySQL 示例全量 | `mvn -pl tiny-jdbc-example -am test -Dspring.profiles.active=mysql` | ❌ 需本地 MySQL 与环境变量 `MYSQL_USER` / `MYSQL_PASSWORD` |
+| Oracle / DB2 / PostgreSQL / SQL Server 真库 | 维护者手工验证 | ❌ 单测仅断言生成的分页 SQL 文本 |
+
+> core 单测为纯内存断言，不连接数据库；涉及真实驱动行为的结论必须以真库验证为准，不得凭单测宣称已验证。
+
 MySQL 连接与建表脚本：
-- 配置在 `tiny-jdbc-example/src/main/resources/application-mysql.yml`，默认 `127.0.0.1:3306`、独立库 `tiny_jdbc_example`，账号密码从环境变量 `MYSQL_USER` / `MYSQL_PASSWORD` 读取（默认分别为 `root` 和空）；
+- 配置在 `tiny-jdbc-example/src/main/resources/application-mysql.yml`，默认 `127.0.0.1:3306`、独立库 `tiny_jdbc_example`，账号密码从环境变量 `MYSQL_USER` / `MYSQL_PASSWORD` 读取（默认分别为 `root` 和本地测试密码 `123654`，公开环境请通过环境变量覆盖）；
 - 脚本 `db/init.sql` 会在启动时自动执行（`createDatabaseIfNotExist=true`），也可手动执行：`mysql -h127.0.0.1 -uroot -p < tiny-jdbc-example/src/main/resources/db/init.sql`。
 
 示例覆盖的能力：

@@ -2,6 +2,38 @@
 
 本文件依据 Git 标签、版本发布提交及对应代码差异整理。每个版本均给出可回溯的发布锚点；标记为“升级必读”的版本包含已确认的 API 或包路径迁移。
 
+## 2.0.5（未发布）
+
+> 升级路径：2.0.4 → 2.0.5 ｜ 主题：测试与验证补强 + 现有功能优化
+
+### 类型概览
+
+| 维度 | 内容 |
+|------|------|
+| 稳定性修复 | `SQL.toSqlProvider()` 无状态单次渲染，消除框架内部 13 处重复渲染 |
+| 测试 | 新增 starter 自动配置测试、codegen 边界测试、SQL 单次渲染测试、雪花 ID 并发测试、H2 单次渲染冒烟；core / starter / codegen / example 全量通过 |
+| 兼容性 | ✅ 完全兼容，未修改已有公共方法签名与语义 |
+
+### 稳定性修复
+
+- **`SQL` 无状态单次渲染**：`SQL.toSql()` 与 `getParameters()` 此前各自调用一次 `render()`，框架内部 13 处同时需要 SQL 与参数的入口因此重复渲染。新增 `SQL.toSqlProvider()` 一次性返回 SQL 文本与参数列表，由 `AbstractSqlSupport`（6 处）与 `JdbcTemplateHelper`（7 处）调用；**不引入任何缓存状态与失效逻辑**，每次调用均按当前状态重新渲染，链式追加条件后天然正确，UNION 管道亦无需特判。
+
+### 测试
+
+- **starter 自动配置测试**：新增 `TinyJdbcAutoConfigurationTest`（8 项），以 `ApplicationContextRunner` 覆盖默认 Bean 装配、用户自定义 Bean 覆盖、`@ConditionalOnMissingBean`、属性绑定、`spring.factories` 与 `AutoConfiguration.imports` 一致性、多上下文隔离及缺失数据源跳过；starter 模块不再出现 `No tests to run`。
+- **codegen 边界测试**：新增 `CodegenConfigBoundaryTest`（3 项），覆盖空 `includeTables` 与 `excludeTables`、无主键/联合主键校验、`DatabaseMeta.getColumns` 的 JDBC 通配符转义。
+- **core 新增**：`SqlSingleRenderVerifyMain`（4 项，单次渲染一致性、链式追加与 UNION 管道）、`SnowflakeIdVerifyMain` 补 8 线程 × 500 次并发生成唯一性测试。
+- **H2 真实执行冒烟**：新增 `ExampleSqlRenderSmokeTest`（1 项），在 H2 内存库上验证 `toSqlProvider()` 与真实查询结果一致；Web 冒烟接口同步覆盖。
+- **真库验证矩阵**：README 新增「真库验证矩阵」，明确 `MysqlRealDbSmokeTest` 的 `-Dtinyjdbc.smoke=true` 运行方式、示例模块 MySQL profile 与「方言真库仅手工验证」的边界。
+- **文档清理**：`CHANGELOG.md` 中 2.0.2 章节的 15 处「`（待发布）`」标记订正为「`（2.0.2）`」；删除空目录 `id/idimpl`。
+
+### 验证
+
+- 全 reactor `mvn clean test` 通过：core 228 项（含 1 项真库冒烟按 `Assume` 跳过）、starter 8 项、codegen 27 项、example 24 项。
+- `SQL.toSqlProvider()` 既通过内存 SQL 组装断言（单次渲染一致性、链式追加、UNION 管道），也在 H2 内存库上完成真实执行冒烟；其它数据库方言的真实执行仍以维护者真库验证为准。
+
+---
+
 ## 2.0.4
 
 > 升级路径：2.0.3 → 2.0.4 ｜ 主题：SQL Server 分页支持 + 代码生成器能力增强
@@ -216,22 +248,22 @@
 
 ### 安全性加固
 
-- **标识符安全边界（`待发布`）**：新增 `SqlIdentifierUtils` 白名单校验器，对 SQL 构建器 / 条件构造器中的表名、列引用、别名、裸列名做默认严格校验，拒绝含空白、分号、引号、注释、括号、前导数字等非法标识符，阻断标识符拼接注入。`last(String)` 也默认做尾部片段安全校验（拒绝分号 / 引号 / 注释符）；新增受信任原始 SQL 标记 `RawSql`（`SQL.raw(...)` / `last(RawSql)`）作为显式授权出口，仅应传入可信常量。Lambda 列（`TypeFunction`，经实体元数据解析）与 `FuncBuilder` 表达式参数保持透明、不做校验。
+- **标识符安全边界（`2.0.2`）**：新增 `SqlIdentifierUtils` 白名单校验器，对 SQL 构建器 / 条件构造器中的表名、列引用、别名、裸列名做默认严格校验，拒绝含空白、分号、引号、注释、括号、前导数字等非法标识符，阻断标识符拼接注入。`last(String)` 也默认做尾部片段安全校验（拒绝分号 / 引号 / 注释符）；新增受信任原始 SQL 标记 `RawSql`（`SQL.raw(...)` / `last(RawSql)`）作为显式授权出口，仅应传入可信常量。Lambda 列（`TypeFunction`，经实体元数据解析）与 `FuncBuilder` 表达式参数保持透明、不做校验。
 
-- **原始 SQL 片段加固（`待发布`）**：新增 `SqlIdentifierUtils.checkTailClause()`，在字符级校验之上拒绝 `SELECT` / `UNION` / `INSERT` 等语句级关键字与顶层 `OR` / `AND`，`last(String)` 与 `apply(String)` 已接入，避免 `last("LIMIT 1 UNION SELECT ...")`、`apply("1=1 OR 1=1")` 改变查询语义；`UPDATE` 刻意放行以兼容 `FOR UPDATE`。含子查询的 `exists` / `having` / `selectExpr` 保持原字符级校验，不受限的原始 SQL 仍请使用 `RawSql` 显式授权。
+- **原始 SQL 片段加固（`2.0.2`）**：新增 `SqlIdentifierUtils.checkTailClause()`，在字符级校验之上拒绝 `SELECT` / `UNION` / `INSERT` 等语句级关键字与顶层 `OR` / `AND`，`last(String)` 与 `apply(String)` 已接入，避免 `last("LIMIT 1 UNION SELECT ...")`、`apply("1=1 OR 1=1")` 改变查询语义；`UPDATE` 刻意放行以兼容 `FOR UPDATE`。含子查询的 `exists` / `having` / `selectExpr` 保持原字符级校验，不受限的原始 SQL 仍请使用 `RawSql` 显式授权。
 
 ### 批量写入优化
 
-- **批量插入模式（`待发布`）**：新增 `BatchMode`（`JDBC_BATCH` / `MULTI_VALUE`）。`JDBC_BATCH` 为默认值，沿用 `JdbcTemplate.batchUpdate`；`MULTI_VALUE` 把集合切块后生成单条多值 `INSERT ... VALUES (...),(...)`，显著减少网络往返与解析开销。可通过 `tiny-jdbc.batch-insert-mode` / `tiny-jdbc.batch-insert-size` 配置，或调用 `batchInsert(collection, ignoreNulls, mode)` 显式指定。
+- **批量插入模式（`2.0.2`）**：新增 `BatchMode`（`JDBC_BATCH` / `MULTI_VALUE`）。`JDBC_BATCH` 为默认值，沿用 `JdbcTemplate.batchUpdate`；`MULTI_VALUE` 把集合切块后生成单条多值 `INSERT ... VALUES (...),(...)`，显著减少网络往返与解析开销。可通过 `tiny-jdbc.batch-insert-mode` / `tiny-jdbc.batch-insert-size` 配置，或调用 `batchInsert(collection, ignoreNulls, mode)` 显式指定。
 - **`rewriteBatchedStatements` 定位**：该参数属于 MySQL JDBC URL 配置，框架无法代码内强制。`JDBC_BATCH` 模式下建议连接串携带 `rewriteBatchedStatements=true` 才真正合并往返；`MULTI_VALUE` 模式不依赖该参数，天然减少往返。
-- **主键回写限制（`待发布`）**：批量写入下自增主键<b>不回写</b>到实体（多行 INSERT 的生成键无法可靠按行映射）；单条 `insert(entity)` 仍回写。非自增主键（如 `ASSIGN_ID` / `NANO_ID`）在批量前逐实体的 `IdGeneratorRouter` 生成并回写，再打包参数。
+- **主键回写限制（`2.0.2`）**：批量写入下自增主键<b>不回写</b>到实体（多行 INSERT 的生成键无法可靠按行映射）；单条 `insert(entity)` 仍回写。非自增主键（如 `ASSIGN_ID` / `NANO_ID`）在批量前逐实体的 `IdGeneratorRouter` 生成并回写，再打包参数。
 - **列一致性约束**：`MULTI_VALUE` 要求集合内所有实体的可写列集一致。`ignoreNulls=true` 时以首个实体的非空列集为准，后续实体列集不一致将抛出明确异常；`ignoreNulls=false` 时 null 字段以 SQL `NULL` 占位保留。
-- **多值模式返回值语义（`待发布`）**：`MULTI_VALUE` 下 `batchInsert` 返回的是<b>语句级</b>影响行数，同一多值 `INSERT` 内各元素数值相同，不可对数组求和，也不能据此判断单行是否插入成功；需要真实逐行影响行数请使用 `JDBC_BATCH` 模式。
+- **多值模式返回值语义（`2.0.2`）**：`MULTI_VALUE` 下 `batchInsert` 返回的是<b>语句级</b>影响行数，同一多值 `INSERT` 内各元素数值相同，不可对数组求和，也不能据此判断单行是否插入成功；需要真实逐行影响行数请使用 `JDBC_BATCH` 模式。
 
 ### 底层 API 调整（重命名）
 
-- **`SqlGenerator` 重命名为 `SqlAssembler`（`待发布`）**：SQL 组装器类名更贴合「把实体 / 条件构造器 / 主键列表翻译成可执行 SQL」的职责；所有构建方法统一为 `build*` 前缀（如 `insertSql` → `buildInsertSql`、`selectByIdsSql` → `buildSelectByIdsSql`），与已有 `buildBatchInsert` 命名保持一致。直接调用旧 `SqlGenerator.*` 或按旧名 import 的项目需同步修改。
-- **类注释重写（`待发布`）**：`SqlAssembler` 类级注释按「职责边界 / 输入分类 / 元数据规则 / 批量插入」四块重写，准确描述其实际作用（只组装不执行、收敛 `@Table` / `@Column` / `@Id` 规则）。
+- **`SqlGenerator` 重命名为 `SqlAssembler`（`2.0.2`）**：SQL 组装器类名更贴合「把实体 / 条件构造器 / 主键列表翻译成可执行 SQL」的职责；所有构建方法统一为 `build*` 前缀（如 `insertSql` → `buildInsertSql`、`selectByIdsSql` → `buildSelectByIdsSql`），与已有 `buildBatchInsert` 命名保持一致。直接调用旧 `SqlGenerator.*` 或按旧名 import 的项目需同步修改。
+- **类注释重写（`2.0.2`）**：`SqlAssembler` 类级注释按「职责边界 / 输入分类 / 元数据规则 / 批量插入」四块重写，准确描述其实际作用（只组装不执行、收敛 `@Table` / `@Column` / `@Id` 规则）。
 
 
 ### 主键生成架构重构
@@ -246,9 +278,9 @@
 - **日志 SQL 参数渲染（`9b794ce`）**：修正日志中 SQL 参数渲染，忽略字符串与注释内的占位符，避免误替换。
 - **主键与字段校验（`775edc8` / `ca3aa8b`）**：`insertSql` 增加多 `@Id` 校验；`selectSql` 全字段 `exist=false` 时给出明确错误。
 - **自动填充列名解析（`250aac8`）**：修正 `strictUpdateFill` 注释，并支持按 `@Column` 解析更新列名。
-- **COUNT 查询条件提取（`待发布`）**：`selectCount` 不再复用 `whereSql()` 的排序与 `last()` 尾片段，改为仅取条件部分（`whereConditions()`）；避免生成 `SELECT COUNT(*) ... ORDER BY ...` 或 `FOR UPDATE` 等，在 PostgreSQL 等数据库上非法 / 语义错误的聚合查询。
+- **COUNT 查询条件提取（`2.0.2`）**：`selectCount` 不再复用 `whereSql()` 的排序与 `last()` 尾片段，改为仅取条件部分（`whereConditions()`）；避免生成 `SELECT COUNT(*) ... ORDER BY ...` 或 `FOR UPDATE` 等，在 PostgreSQL 等数据库上非法 / 语义错误的聚合查询。
 
-- **criteria 健壮性（`待发布`）**：`in` / `notIn` 可变参数收到 `(Object[]) null` 时不再抛 NPE，改为 `whether=true` 抛明确 `TinyJdbcException`、`whether=false` 直接跳过且不求值；嵌套 `and/or` 若使用 `selectExpr` / `groupBy` / `having` / `orderBy` / `last` 立即抛出 `TinyJdbcException`，避免 HAVING 参数进入参数列表却不被渲染造成的占位符与参数错位。
+- **criteria 健壮性（`2.0.2`）**：`in` / `notIn` 可变参数收到 `(Object[]) null` 时不再抛 NPE，改为 `whether=true` 抛明确 `TinyJdbcException`、`whether=false` 直接跳过且不求值；嵌套 `and/or` 若使用 `selectExpr` / `groupBy` / `having` / `orderBy` / `last` 立即抛出 `TinyJdbcException`，避免 HAVING 参数进入参数列表却不被渲染造成的占位符与参数错位。
 
 ### 工具类健壮性
 
@@ -262,12 +294,12 @@
 - **`ArrayUtils.mergeMultipleArrays` 引用跳过修复**：改为按索引跳过首次出现，同一实例重复出现时正常复制。
 ### 条件构造器增强（criteria）
 
-- **`groupBy` / `having`（`待发布`）**：`QueryCriteria` / `LambdaQueryCriteria` 支持 `GROUP BY` 与 `HAVING`，拼接顺序为 `WHERE ... GROUP BY ... HAVING ... ORDER BY`；`having(String, Object...)` 参数化绑定，默认做尾部片段安全校验。
-- **`selectExpr`（`待发布`）**：支持把受信任的聚合 / 函数表达式作为查询列（如 `count(*) as cnt`、`sum(amount)`、`date(create_time)`），配合 `groupBy` 实现聚合统计；走 `SqlIdentifierUtils.checkTailSql` 安全校验。
-- **`exists` / `notExists`（`待发布`）**：支持 `EXISTS` / `NOT EXISTS` 子查询条件（如 `exists("select 1 from t_order o where o.user_id = t.id")`），子查询以小括号包裹，可带 `?` 参数。
-- **`apply`（`待发布`）**：支持追加受信任的原始 SQL 条件片段（如 `apply("date(create_time) = ?", v)`、`apply("a = b")`），兜底字段间比较 / 函数条件。
-- **`in` / `notIn` 可变参数（`待发布`）**：新增 `Object...` 可变参数重载，与既有 `Collection` 版同名共存（对齐 MyBatis-Plus）；注意传裸 `null` 会因重载歧义编译失败，空值请传 `Collections.emptyList()`（空集合仍走“运行时应抛 `TinyJdbcException`”校验）。
-- **`setField`（`待发布`）**：`UpdateCriteria` / `LambdaUpdateCriteria` 支持字段对字段赋值（`setField("create_time", "update_time")` → `create_time = update_time`），取值以列引用写入 SQL、不入参数列表。
+- **`groupBy` / `having`（`2.0.2`）**：`QueryCriteria` / `LambdaQueryCriteria` 支持 `GROUP BY` 与 `HAVING`，拼接顺序为 `WHERE ... GROUP BY ... HAVING ... ORDER BY`；`having(String, Object...)` 参数化绑定，默认做尾部片段安全校验。
+- **`selectExpr`（`2.0.2`）**：支持把受信任的聚合 / 函数表达式作为查询列（如 `count(*) as cnt`、`sum(amount)`、`date(create_time)`），配合 `groupBy` 实现聚合统计；走 `SqlIdentifierUtils.checkTailSql` 安全校验。
+- **`exists` / `notExists`（`2.0.2`）**：支持 `EXISTS` / `NOT EXISTS` 子查询条件（如 `exists("select 1 from t_order o where o.user_id = t.id")`），子查询以小括号包裹，可带 `?` 参数。
+- **`apply`（`2.0.2`）**：支持追加受信任的原始 SQL 条件片段（如 `apply("date(create_time) = ?", v)`、`apply("a = b")`），兜底字段间比较 / 函数条件。
+- **`in` / `notIn` 可变参数（`2.0.2`）**：新增 `Object...` 可变参数重载，与既有 `Collection` 版同名共存（对齐 MyBatis-Plus）；注意传裸 `null` 会因重载歧义编译失败，空值请传 `Collections.emptyList()`（空集合仍走“运行时应抛 `TinyJdbcException`”校验）。
+- **`setField`（`2.0.2`）**：`UpdateCriteria` / `LambdaUpdateCriteria` 支持字段对字段赋值（`setField("create_time", "update_time")` → `create_time = update_time`），取值以列引用写入 SQL、不入参数列表。
 
 ### 代码生成器增强
 
