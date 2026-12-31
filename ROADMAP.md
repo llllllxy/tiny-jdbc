@@ -94,7 +94,7 @@
   - 必须与 `Criteria` 的 WHERE / HAVING 参数顺序（`getConditionParameters()`）兼容，防止参数错位
 
 - [x] **回归测试与文档**
-  - 新增 `LogicDeleteVerifyMain`（22 项）：覆盖 18 个 `build*` 方法、count 与分页一致性、参数顺序、空条件构造器被拒、`OR` 条件包裹、分组 + HAVING + ORDER BY + LIMIT 下 `deleted` 位置、`SQL` 构造器 `logicDelete()`（单表 / 别名 / 复杂结构拒绝）、`deleteTimeField`（5 条删除路径 + 4 种类型 + 元数据校验）与 `@Column(exist = false)` 校验
+  - 新增 `LogicDeleteVerifyMain`（25 项）：覆盖 18 个 `build*` 方法、count 与分页一致性、参数顺序、空条件构造器被拒、`OR` 条件包裹、分组 + HAVING + ORDER BY + LIMIT 下 `deleted` 位置、`SQL` 构造器 `logicDelete()`（单表 / 别名 / 复杂结构拒绝）、`deleteTimeField`（5 条删除路径 + 4 种类型 + 元数据校验）与 `@Column(exist = false)` 校验
   - `ExampleApplicationTest` 增加真实 H2 用例；README 与 SQL.md 增加「逻辑删除」章节与用法边界
   - 验收：core 全量 + example H2 全通过；MySQL 真库冒烟 `MysqlRealDbSmokeTest` 已含逻辑删除用例（含 `OR` 条件与空条件保护）并在本机 MySQL 通过，Oracle / PostgreSQL / SQL Server 等方言仅做 SQL 文本断言
 
