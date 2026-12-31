@@ -725,4 +725,63 @@ public class LogicDeleteVerifyMain {
             assertTrue(e.getMessage().contains("Unsupported logic delete time field type"));
         }
     }
+
+    @Test
+    public void testSqlBuilderLogicDeleteWithConditionSubqueries() {
+        // 条件子查询允许：主表追加逻辑删除条件，参数顺序为主表条件 → 逻辑删除值 → 子查询参数
+        SqlProvider in = SQL.table(LogicUser.class).logicDelete().select()
+                .where(c -> c.in("id", SQL.table("t_other").select("user_id").where(c2 -> c2.eq("x", 9))))
+                .toSqlProvider();
+        assertEquals("SELECT * FROM t_logic_user WHERE (id IN (SELECT user_id FROM t_other WHERE x = ?)) AND deleted = ?",
+                in.getSql());
+        assertEquals(Arrays.asList(9, 0), in.getParameters());
+
+        SqlProvider exists = SQL.table(LogicUser.class).logicDelete().select()
+                .where(c -> c.eq("status", 1).exists(SQL.table("t_other").select("id").where(c2 -> c2.eq("y", 8))))
+                .toSqlProvider();
+        assertTrue(exists.getSql().contains("AND deleted = ?"));
+        assertEquals(Arrays.asList(1, 8, 0), exists.getParameters());
+
+        SqlProvider aliased = SQL.table(LogicUser.class, "u").logicDelete().select()
+                .where(c -> c.eq("status", 1))
+                .toSqlProvider();
+        assertEquals("SELECT * FROM t_logic_user u WHERE (status = ?) AND u.deleted = ?", aliased.getSql());
+        assertEquals(Arrays.asList(1, 0), aliased.getParameters());
+    }
+
+    @Test
+    public void testSqlBuilderLogicDeleteWithTailClausesAndPhysicalDelete() {
+        SqlProvider full = SQL.table(LogicUser.class).logicDelete().select()
+                .where(c -> c.eq("status", 1).or().eq("status", 2))
+                .groupBy("status")
+                .having(c -> c.ge("status", 1))
+                .orderBy("id")
+                .limit(5)
+                .toSqlProvider();
+        assertTrue(full.getSql().contains("WHERE (status = ? OR status = ?) AND deleted = ?"));
+        assertTrue(full.getSql().indexOf("deleted = ?") < full.getSql().indexOf("HAVING"));
+        assertEquals(Arrays.asList(1, 2, 0, 1), full.getParameters());
+
+        // 明确记录当前设计：logicDelete() 只过滤，delete() 仍是物理 DELETE
+        SqlProvider delete = SQL.table(LogicUser.class).logicDelete().delete()
+                .where(c -> c.eq("status", 1))
+                .toSqlProvider();
+        assertEquals("DELETE FROM t_logic_user WHERE (status = ?) AND deleted = ?", delete.getSql());
+        assertEquals(Arrays.asList(1, 0), delete.getParameters());
+    }
+
+    @Test
+    public void testCriteriaReuseWithLogicDeleteAndAppendConditions() {
+        QueryCriteria<LogicUser> criteria = new QueryCriteria<LogicUser>().eq("status", 1);
+        SqlProvider first = SqlAssembler.buildSelectCriteriaSql(criteria, LogicUser.class);
+        assertTrue(first.getSql().contains("WHERE (status = ?) AND deleted=?"));
+        assertEquals(Arrays.asList(1, 0), first.getParameters());
+
+        criteria.eq("id", 7L);
+        SqlProvider second = SqlAssembler.buildSelectCriteriaSql(criteria, LogicUser.class);
+        assertTrue(second.getSql().contains("WHERE (status = ? AND id = ?) AND deleted=?"));
+        assertEquals(Arrays.asList(1, 7L, 0), second.getParameters());
+        assertEquals("逻辑删除条件只应出现一次", 9,
+                second.getSql().length() - second.getSql().replace("deleted=?", "").length());
+    }
 }
