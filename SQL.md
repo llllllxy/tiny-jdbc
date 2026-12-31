@@ -865,6 +865,7 @@ SQL.table(User.class)
 ```
 
 - 只支持**单表**；带 JOIN、UNION、`from(subQuery)` 或 `INSERT` 会抛 `TinyJdbcException`，需自行写条件。
+  WHERE 内的条件子查询（`in(SQL)` / `notIn(SQL)` / `exists(SQL)` / `notExists(SQL)`）允许使用：主表会追加逻辑删除过滤，子查询自身不自动追加。
 - 字符串表名（`SQL.table("t_user")`）与无 `@LogicDelete` 的实体调用即抛异常。
 - 不调用 `logicDelete()` 时行为不变，可用于查询已删除数据；也可自行在 WHERE 中写明条件：
 
@@ -874,7 +875,8 @@ SQL.table(User.class)
         .where(c -> c.eq(User::getStatus, 1).eq("deleted", 0));
 ```
 
-`delete()` 仍是物理 `DELETE`：`logicDelete()` 只追加过滤条件，不会改为软删除，也不会写入 `deleteTimeField` 指定的删除时间字段。
+> ⚠️ **`delete()` 仍是物理 `DELETE`**：`logicDelete()` 只在 WHERE 中追加过滤条件，不会改为软删除，也不会写入 `deleteTimeField` 指定的删除时间字段。
+> 需要软删除请使用 `BaseDao.delete(...)`，不要对启用了逻辑删除的实体调用 `SQL.logicDelete().delete()`。
 如需恢复已逻辑删除的记录，同样只能通过原生 SQL 执行 `UPDATE ... SET deleted = 0`。
 
 ---

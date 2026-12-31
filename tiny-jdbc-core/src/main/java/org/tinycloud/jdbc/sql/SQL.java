@@ -706,6 +706,18 @@ public class SQL<T> {
 
     // ------------------------ DELETE ------------------------
 
+    /**
+     * 构建物理 {@code DELETE} 语句。
+     *
+     * <p><b>⚠️ 注意（逻辑删除场景）：</b>即使实体声明了 {@code @LogicDelete} 并调用了
+     * {@link #logicDelete()}，本方法生成的仍是<b>物理 DELETE</b>，会直接从数据库删除行，
+     * <b>不会</b>转为 {@code UPDATE ... SET deleted = 1}，也不会写入 deleteTimeField。
+     * {@code logicDelete()} 仅在 WHERE 中追加 {@code AND deleted = 未删除值} 过滤条件。
+     * 需要软删除请调用 {@code BaseDao.delete(...)}（或 {@code SqlAssembler.buildDelete*}），
+     * 不要对启用了逻辑删除的实体使用 {@code SQL.delete()}。</p>
+     *
+     * @return this，便于链式调用
+     */
     public SQL<T> delete() {
         this.validateOperation(Operation.DELETE);
         return this;

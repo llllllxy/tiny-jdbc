@@ -83,7 +83,7 @@ tiny-jdbc:
 仓库中的 `tiny-jdbc-example` 是 Spring Boot 2.7 可运行示例，默认 H2 内存库（MySQL 兼容模式），`mvn test` 会启动上下文并覆盖全部示例能力：
 
 ```bash
-mvn -pl tiny-jdbc-example -am test                                # 默认 H2，37 个测试（16 基础 + 5 进阶 + 12 逻辑删除 + 1 SQL 渲染冒烟 + 3 Web 冒烟）
+mvn -pl tiny-jdbc-example -am test                                # 默认 H2，45 个测试（16 基础 + 5 进阶 + 18 逻辑删除 + 2 H2 MySQL 模式冒烟 + 1 SQL 渲染冒烟 + 3 Web 冒烟）
 mvn -pl tiny-jdbc-example -am test -Dspring.profiles.active=mysql # 用本地 MySQL 跑同一套用例
 mvn -pl tiny-jdbc-example -am install -DskipTests                 # 首次运行：先把依赖安装到本地仓库
 mvn -pl tiny-jdbc-example spring-boot:run                         # 启动应用（默认 H2，端口 8080）
@@ -120,7 +120,7 @@ MySQL 连接与建表脚本：
 | 自定义 SPI | 自定义 ID 生成器、插入/更新/条件更新自动填充、`@Order` SQL 拦截器 | `config/` 包、`ExampleMetaObjectHandler` |
 | 手工获取 ID | 注入 `TinyJdbcRuntime` 取雪花 ID；`ObjectId` / UUID / NanoId / ULID | `nextSnowflakeId()` / `nextOtherIds()` |
 | 内置主键策略 | `ASSIGN_ID` / `UUID` / `OBJECT_ID` / `NANO_ID` / `ULID` 五种实体主键策略，插入即回写 | `SnowflakeIdUser` / `UuidIdUser` 等实体与 `insert*User()` |
-| 逻辑删除 | `@LogicDelete` 注解，删除转 UPDATE、查询自动过滤；覆盖全部 DAO 与 Web 端到端 | `LogicDeleteUser` / `LogicDeleteUserDao` / `ExampleLogicDeleteTest` / `ExampleLogicDeleteWebSmokeTest` |
+| 逻辑删除 | `@LogicDelete` 注解，删除转 UPDATE、查询自动过滤；覆盖全部 DAO、SQL 构造器、H2 MySQL 模式与 Web 端到端 | `LogicDeleteUser` / `LogicDeleteUserDao` / `ExampleLogicDeleteTest` / `ExampleMysqlModeLogicDeleteSmokeTest` / `ExampleLogicDeleteWebSmokeTest` |
 | 事务 | 业务层 `@Transactional` 提交与回滚两种示范，框架不创建事务边界 | `createWithAudit()` / `createWithAuditRollback()` |
 
 该模块已配置跳过 `maven-deploy-plugin` / `central-publishing` / `gpg` / `source` / `javadoc`，`mvn clean deploy` 不会把它发布到仓库。
@@ -425,7 +425,8 @@ private LocalDateTime deleteTime;   // 也支持 java.util.Date / Long（毫秒�
 > 逻辑删除条件不能替代用户条件。
 
 **边界**：`BaseDao` / `SqlAssembler` 入口自动改写；`SQL` 构造器默认不自动改写，可显式调用 `logicDelete()` 开启
-（仅单表 `SELECT` / `UPDATE` / `DELETE`，JOIN / UNION / `from(subQuery)` / `INSERT` 会抛 `TinyJdbcException`）；
+（仅单表 `SELECT` / `UPDATE` / `DELETE`，JOIN / UNION / `from(subQuery)` / `INSERT` 会抛 `TinyJdbcException`；
+WHERE 内的条件子查询如 `in(SQL)` / `exists(SQL)` 允许，只过滤主表，子查询自身不自动追加逻辑删除条件）；
 `JdbcTemplateHelper` 原生 SQL 不自动改写，需要自行在 WHERE 中加 `deleted = 0`。
 逻辑删除不会自动过滤已删除记录的「恢复」，如需恢复请使用原生 SQL。
 
@@ -437,7 +438,9 @@ List<User> alive = userDao.select(SQL.table(User.class)
         .logicDelete());            // → WHERE (status = ?) AND deleted = ?
 ```
 
-`logicDelete()` 只追加过滤条件；`SQL` 构造器的 `delete()` 仍是物理 `DELETE`，不会因 `logicDelete()` 变成软删除。
+> ⚠️ `logicDelete()` 只追加过滤条件；**`SQL` 构造器的 `delete()` 仍是物理 `DELETE`**，不会因 `logicDelete()`
+> 变成软删除，也不会写 `deleteTimeField`。需要软删除请使用 `BaseDao.delete(...)`，切勿把 `logicDelete().delete()`
+> 当作逻辑删除。
 
 **已知限制**：
 
