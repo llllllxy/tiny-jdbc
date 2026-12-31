@@ -20,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -361,6 +362,108 @@ class ExampleLogicDeleteTest {
             assertNotNull(this.rawDeleteTime(alive.getId()), "条件删除也应写入删除时间");
         } finally {
             this.cleanup(alive.getId(), dead.getId());
+        }
+    }
+
+    @Test
+    void insertWritesBackNotDeleteValueToEntity() {
+        LogicDeleteUser u = new LogicDeleteUser();
+        u.setUserName("ld-writeback-" + System.nanoTime());
+        u.setStatus(1);
+        assertEquals(1, this.dao.insert(u));
+        try {
+            assertEquals(Integer.valueOf(0), u.getDeleted(), "插入后实体应回写未删除值");
+            assertEquals(0, this.rawDeleted(u.getId()));
+        } finally {
+            this.cleanup(u.getId());
+        }
+    }
+
+    @Test
+    void sqlBuilderLogicDeleteWithConditionSubqueryExecutesOnH2() {
+        String prefix = "ld-subquery-" + System.nanoTime();
+        LogicDeleteUser alive = this.insert(prefix + "-alive", 1);
+        LogicDeleteUser dead = this.insert(prefix + "-dead", 1);
+        try {
+            assertEquals(1, this.dao.deleteById(dead.getId()));
+            // 子查询按 status=1 查出两行（含已删除行），主表 logicDelete() 只过滤主表
+            List<LogicDeleteUser> rows = this.dao.select(SQL.table(LogicDeleteUser.class)
+                    .logicDelete().select()
+                    .where(c -> c.in("id", SQL.table("sys_logic_user")
+                            .select("id").where(c2 -> c2.eq("status", 1)))));
+            assertEquals(1, rows.size());
+            assertEquals(alive.getId(), rows.get(0).getId());
+        } finally {
+            this.cleanup(alive.getId(), dead.getId());
+        }
+    }
+
+    @Test
+    void sqlBuilderLogicDeleteWithOrGroupHavingOrderLimitExecutesOnH2() {
+        String prefix = "ld-sql-tail-" + System.nanoTime();
+        LogicDeleteUser a = this.insert(prefix + "-a", 1);
+        LogicDeleteUser b = this.insert(prefix + "-b", 1);
+        LogicDeleteUser c = this.insert(prefix + "-c", 2);
+        try {
+            assertEquals(1, this.dao.deleteById(b.getId()));
+            List<LogicDeleteUser> rows = this.dao.select(SQL.table(LogicDeleteUser.class)
+                    .logicDelete().select()
+                    .where(w -> w.like("user_name", prefix).or().eq("status", 2))
+                    .groupBy("status")
+                    .orderBy("id")
+                    .limit(2));
+            assertEquals(2, rows.size());
+            assertTrue(rows.stream().noneMatch(x -> x.getId().equals(b.getId())));
+        } finally {
+            this.cleanup(a.getId(), b.getId(), c.getId());
+        }
+    }
+
+    @Test
+    void sqlBuilderLogicDeleteDeleteIsPhysicalOnH2() {
+        LogicDeleteUser soft = this.insert("ld-soft-" + System.nanoTime(), 1);
+        LogicDeleteUser physical = this.insert("ld-physical-" + System.nanoTime(), 1);
+        try {
+            assertEquals(1, this.dao.deleteById(soft.getId()));
+            assertEquals(1, this.rawDeleted(soft.getId()), "DAO 删除应为软删除，行仍在");
+
+            assertEquals(1, this.dao.delete(SQL.table(LogicDeleteUser.class)
+                    .logicDelete().delete().where(c -> c.eq("id", physical.getId()))));
+            assertNull(this.rawDeleted(physical.getId()), "SQL 构造器 delete() 即使开启 logicDelete() 仍是物理删除");
+        } finally {
+            this.cleanup(soft.getId(), physical.getId());
+        }
+    }
+
+    @Test
+    void updateByIdDoesNotOverwriteDeleteTimeOnH2() {
+        LogicDeleteUser u = this.insert("ld-time-protect-" + System.nanoTime(), 1);
+        try {
+            u.setStatus(9);
+            u.setDeleteTime(LocalDateTime.of(2000, 1, 1, 0, 0));
+            assertEquals(1, this.dao.updateById(u));
+            assertNull(this.rawDeleteTime(u.getId()), "updateById 不得覆盖框架维护的 delete_time");
+        } finally {
+            this.cleanup(u.getId());
+        }
+    }
+
+    @Test
+    void deleteByIdsAndLambdaWriteLogicDeleteTimeOnH2() {
+        String prefix = "ld-times-" + System.nanoTime();
+        LogicDeleteUser a = this.insert(prefix + "-a", 1);
+        LogicDeleteUser b = this.insert(prefix + "-b", 1);
+        LogicDeleteUser c = this.insert(prefix + "-c", 1);
+        try {
+            assertEquals(2, this.dao.deleteByIds(Arrays.asList(a.getId(), b.getId())));
+            assertNotNull(this.rawDeleteTime(a.getId()));
+            assertNotNull(this.rawDeleteTime(b.getId()));
+
+            assertEquals(1, this.dao.delete(new LambdaUpdateCriteria<LogicDeleteUser>()
+                    .eq(LogicDeleteUser::getId, c.getId())));
+            assertNotNull(this.rawDeleteTime(c.getId()));
+        } finally {
+            this.cleanup(a.getId(), b.getId(), c.getId());
         }
     }
 }
