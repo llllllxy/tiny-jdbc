@@ -9,7 +9,8 @@
 | 版本 | 主题 | 公共 API 兼容性 | 技术基线 | 核心产出 |
 |---|---|---|---|---|
 | **2.0.5**（未单独发布，变更已并入 2.1.0） | 测试与验证补强 + 现有功能优化 | ✅ 完全兼容 | Java 8 / Boot 2.7 | starter 自动配置测试、codegen 配置测试、`SQL.toSqlProvider()` 无状态单次渲染、空目录清理 |
-| **2.1.0**（已发布：逻辑删除） | 逻辑删除 + 乐观锁 + 批量更新/删除增强 | ✅ 兼容新增（注解与新 API） | Java 8 / Boot 2.7 | `@LogicDelete`（已发布）、`@Version`（待续）、`updateByIds` / `updateBatch` / `deleteBatch`（待续） |
+| **2.1.0**（已发布：逻辑删除） | 逻辑删除 + 乐观锁 + 批量更新/删除增强 | ✅ 兼容新增（注解与新 API） | Java 8 / Boot 2.7 | `@LogicDelete`（已发布）、`updateByIds` / `updateBatch` / `deleteBatch`（已随 2.1.1 实现）、`@Version`（已撤回暂缓） |
+| **2.1.1**（未发布） | 批量更新 / 批量删除增强（乐观锁已撤回） | ✅ 兼容新增（新 API） | Java 8 / Boot 2.7 | `updateByIds` / `updateBatch` / `deleteBatch` |
 | **2.2.0** | Spring Boot 3 / Java 17 基线 | ❌ 破坏性（主版本） | Java 17 / Boot 3.x | `jakarta.*` 迁移、基线升级、2.x 遗留清理 |
 
 ---
@@ -76,7 +77,8 @@
 
 **目标**：补齐业务 ORM 最常用的三项能力，全部通过**新增注解/配置/API** 实现，不修改 2.0.x 已有方法签名。
 
-> 本次 `2.1.0` 发布仅交付 2.1.1 逻辑删除；2.1.2 乐观锁与 2.1.3 批量更新/删除增强不在本次发布范围，顺延后续版本推进。
+> `2.1.0` 已发布逻辑删除部分；2.1.3 批量更新/删除增强已实现，计划随 `2.1.1`（未发布）交付；
+> 2.1.2 乐观锁经评估设计成熟度不足且场景较少，已撤回暂缓（代码/测试/文档均已移除）。
 
 ### 2.1.1 逻辑删除
 
@@ -100,26 +102,26 @@
   - `ExampleApplicationTest` 增加真实 H2 用例；README 与 SQL.md 增加「逻辑删除」章节与用法边界
   - 验收：core 全量 + example H2 全通过；MySQL 真库冒烟 `MysqlRealDbSmokeTest` 已含逻辑删除用例（含 `OR` 条件与空条件保护）并在本机 MySQL 通过，Oracle / PostgreSQL / SQL Server 等方言仅做 SQL 文本断言
 
-### 2.1.2 乐观锁
+### 2.1.2 乐观锁（已撤回，暂缓）
+
+> 2027-01-01 评估后撤回：设计成熟度不足、实际业务场景较少；`@Version` 注解、相关 SQL/执行逻辑、测试与文档均已移除，后续视需求重新设计。
 
 - [ ] **注解与元数据**
   - 新增 `annotation/Version.java`（标注在版本字段，支持 `Integer` / `Long`）
   - `TableInfo.java` 解析版本列，与 `@Id` 一样做唯一性校验
 
 - [ ] **更新路径改造**
-  - 涉及：`SqlAssembler.buildUpdateByIdSql`、`buildUpdateByCriteriaSql`、`buildUpdateByLambdaCriteriaSql`、`buildDelete*`（逻辑删除本质是 UPDATE，同样适用）
+  - 涉及：`SqlAssembler.buildUpdateByIdSql`、`buildUpdateByCriteriaSql`、`buildUpdateByLambdaCriteriaSql`、`buildDelete*`
   - 生成 `SET version = version + 1 ... WHERE id = ? AND version = ?`
-  - 受影响行数为 0 时抛出明确异常（如 `TinyJdbcException("optimistic lock conflict...")`），异常信息带实体类名与主键值
-  - 注意：`updateById` 的 `ignoreNulls=false` 分支不能把 `version` 字段覆盖为旧值
+  - 受影响行数为 0 时抛明确冲突异常（带实体类名与主键值）
+  - `updateById` 的 `ignoreNulls=false` 分支不能把 `version` 字段覆盖为旧值
 
 - [ ] **回归测试与文档**
-  - 新增 `OptimisticLockVerifyMain`：SQL 文本、参数顺序、冲突异常、与逻辑删除组合使用
-  - example 增加并发更新/冲突用例；README 增加「乐观锁」章节
-  - 验收：core 全量 + example H2 全通过
+  - 新增 `OptimisticLockVerifyMain`；example 增加冲突用例；README 增加「乐观锁」章节
 
 ### 2.1.3 批量更新 / 批量删除增强
 
-- [ ] **新增 API（只加不改）**
+- [x] **新增 API（只加不改）**
   - 涉及：`IObjectSupport.java`、`AbstractSqlSupport.java`
   - 建议签名（评审时定稿）：
     - `int updateByIds(Collection<? extends ID> ids, T entity)`：按主键集合批量更新非空字段
@@ -128,22 +130,22 @@
   - 与刚完成的 `Collection<? extends ID>` 入参风格保持一致，支持 `List` / `Set`
   - 与 `batchInsert` 一样：**不提供内部事务边界**，`MULTI_VALUE` 类模式的返回值语义需在 javadoc 写清
 
-- [ ] **回归测试与文档**
-  - 新增 `BatchUpdateDeleteVerifyMain`：SQL 组装、参数顺序、空集合/含 null 主键、两种 `BatchMode`、与逻辑删除/乐观锁组合
+- [x] **回归测试与文档**
+  - 新增 `BatchUpdateDeleteVerifyMain`：SQL 组装、参数顺序、空集合/含 null 主键、两种 `BatchMode`、与逻辑删除组合
   - README 方法表与 example 补示例；`ExampleWebSmokeTest` 视接口暴露情况补冒烟
   - 验收：core 全量 + example H2 全通过
 
 ### 2.1.4 文档与版本收尾
 
-- [ ] `CHANGELOG.md` 新增 `2.1.0` 章节，区分「新增特性 / 用法边界 / 已知限制」
-- [ ] `README.md`、`SQL.md` 同步新增注解、配置项与 API 说明
-- [ ] `tiny-jdbc-example` 为三项新能力各补至少 1 个可运行示例与断言
+- [x] `CHANGELOG.md` 新增 `2.1.1（未发布）` 章节，区分「新增特性 / 用法边界 / 已知限制」
+- [x] `README.md`、`SQL.md` 同步新增注解、配置项与 API 说明
+- [x] `tiny-jdbc-example` 为 2.1.1 逻辑删除与 2.1.3 批量更新/删除补可运行示例与断言（乐观锁已撤回，不在此列）
 
 ### 2.1.0 验收标准
 
-- [ ] 三项能力各自有独立 `VerifyMain` 测试类 + example 集成用例
-- [ ] 全 reactor `mvn clean test` 通过，无公共 API 签名变更
-- [ ] 逻辑删除与乐观锁组合场景经 H2 验证（MySQL 验证由维护者本机执行，文档如实标注）
+- [x] 逻辑删除、批量更新/删除各有独立 `VerifyMain` 测试类 + example 集成用例（乐观锁已撤回，不在此列）
+- [x] 全 reactor `mvn clean test` 通过，无公共 API 签名变更
+- [x] 逻辑删除与批量更新/删除组合场景经 H2 验证，并在本机 MySQL 真库冒烟通过（文档如实标注）
 
 ---
 
@@ -185,5 +187,5 @@
 2. **测试命名**：core 的测试类统一 `XxxVerifyMain`，放 `org.tinycloud.jdbc.verify`；codegen 用 `XxxTest`；example 用 `XxxTest` / `XxxSmokeTest`（确保被 surefire 默认规则收录）。
 3. **验证要求**：改哪个模块至少跑该模块测试；涉及 `criteria` / `SqlAssembler` / 分页 / 主键生成 / 拦截器时跑 **core 全量**；每个版本收尾跑全 reactor `mvn clean test`。
 4. **真库边界**：core 内存单测不连真库；涉及自增主键回写、方言真实执行、驱动类型转换、事务回滚的改动，必须如实说明「已通过 SQL 组装断言，但未在真实数据库上验证」，不得声称已验证。
-5. **API 红线**：2.0.5 与 2.1.0 不改已有方法签名与语义、不删除已发布公开类型；确需破坏性变更先与维护者确认并写入 CHANGELOG。
+5. **API 红线**：2.1.x 不改已有方法签名与语义、不删除已发布公开类型；确需破坏性变更先与维护者确认并写入 CHANGELOG。
 6. **文档同步**：公共 API、配置项、用法边界变更时同步 `README.md`、`SQL.md`、`CHANGELOG.md`；本文件随版本推进更新勾选状态。

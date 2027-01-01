@@ -2,6 +2,68 @@
 
 本文件依据 Git 标签、版本发布提交及对应代码差异整理。每个版本均给出可回溯的发布锚点；标记为“升级必读”的版本包含已确认的 API 或包路径迁移。
 
+## 2.1.1（未发布）
+
+> 升级路径：2.1.0 → 2.1.1 ｜ 主题：批量更新 / 批量删除增强
+
+> 说明：乐观锁（`@Version`）曾在本版本开发过程中实现，经评估设计成熟度不足且实际场景较少，已撤回（代码、测试与文档均已移除），不在 2.1.1 交付范围。
+
+### 类型概览
+
+| 维度 | 内容 |
+|------|------|
+| 新增特性 | `updateByIds` / `updateBatch` / `deleteBatch` 批量更新与批量删除 API |
+| 兼容性 | ✅ 完全兼容，仅新增接口方法与 `SqlAssembler.buildUpdateByIdsSql`，不修改已有公共方法签名与语义 |
+| 测试 | 新增 `BatchUpdateDeleteVerifyMain`（7 项）、`ExampleBatchUpdateDeleteTest`（4 项 H2）、`ExampleMysqlModeBatchSmokeTest`（2 项 H2 MySQL 模式）；`MysqlRealDbSmokeTest` 新增 `test22`（21→22 项） |
+
+### 新增特性
+
+- **`updateByIds(Collection<? extends ID> ids, T entity)`**：按主键集合更新实体非空字段，生成
+  `UPDATE ... SET 非空列=? WHERE id IN (?,...) [AND deleted = ?]`；主键、逻辑删除列、删除时间列的实体值不参与 SET；
+  ids 为空 / 含 null、entity 为 null、无任何非空可更新字段时抛 `TinyJdbcException`。
+- **`updateBatch` 系列**：
+  - `int[] updateBatch(Collection<T> entities)`：默认忽略 null，使用运行时默认 `BatchMode`；
+  - `int[] updateBatch(Collection<T>, boolean ignoreNulls)`：可指定是否忽略 null；
+  - `int[] updateBatch(Collection<T>, boolean ignoreNulls, BatchMode mode)`：显式指定模式。
+  - 逐实体按主键更新，返回数组与实体集合一一对应、每项为真实受影响行数（0 表示主键未命中，不抛异常）；
+    `JDBC_BATCH` 使用同一 UPDATE SQL 调用 `batchUpdate`（要求各实体非 null 列集一致，否则抛异常并提示改用 `MULTI_VALUE`）；
+    `MULTI_VALUE` 因标准 SQL 无多值 UPDATE 形态，退化为逐实体执行（允许各实体列集不同）。
+  - 不提供内部事务边界：中途失败时已执行的行不会自动回滚，需要原子性由业务层加 `@Transactional`。
+- **`deleteBatch(Collection<T> entities)`**：提取各实体主键后等价于 `deleteByIds(ids)`；逻辑删除实体转单条 UPDATE 并写 `delete_time`，
+  物理删除执行单条 DELETE；只使用主键，不将其它字段作为条件；含 null 实体 / null 主键抛异常；不提供内部事务边界。
+- **`SqlAssembler.buildUpdateByIdsSql(Class<?>, List<Object>, Object)`**：公开的 SQL 组装入口，便于单测与自定义执行。
+
+### 用法边界与已知限制
+
+- **批量操作无事务边界**：`updateBatch` / `deleteBatch` / `updateByIds` 与 `batchInsert` 一样不提供内部事务；
+  中途异常或部分主键未命中不会自动回滚，需要原子性请由业务层加 `@Transactional`。
+- **`updateBatch` 的 `MULTI_VALUE` 模式**：UPDATE 标准 SQL 没有多值 VALUES 语法，该模式退化为逐实体执行
+  （允许列集不同，但没有批量往返优化）；两种模式返回数组均为逐实体真实受影响行数，元素 0 表示主键未命中。
+- **`updateBatch` 的 `JDBC_BATCH` 模式**：要求集合内实体在 `ignoreNulls` 下生成的 SET 列一致，否则抛异常；
+  列集不一致的场景请使用 `MULTI_VALUE` 或先统一非空字段。
+- **`updateByIds` 只更新非空字段**：null 字段不参与 SET；主键、逻辑删除列、删除时间列即使实体有值也会被忽略。
+- **`deleteBatch` 只按主键删除**：不读取实体其它非空字段作为 WHERE 条件，也不校验实体版本值。
+
+### 测试
+
+- `BatchUpdateDeleteVerifyMain`（7 项）：`buildUpdateByIdsSql` SQL 文本/参数顺序/空集合与 null 主键校验；
+  `updateByIds` 执行；`updateBatch` `JDBC_BATCH` 批量执行 / 列不一致拒绝 / 返回 0 不抛异常；
+  `updateBatch` `MULTI_VALUE` 逐条执行 / 允许不同列集 / 0 行原样返回；`deleteBatch` 逻辑删除（`delete_time` 写入）与物理删除、非法入参校验。
+- `ExampleBatchUpdateDeleteTest`（4 项 H2 真实执行）：`updateByIds` 非空字段更新与未提供字段保持；`updateBatch` `JDBC_BATCH` 成功 / 列不一致拒绝 / 未命中返回 0；
+  `updateBatch` `MULTI_VALUE` 不同列集；`deleteBatch` 逻辑删除与 `delete_time` 写入。
+- `ExampleMysqlModeBatchSmokeTest`（2 项 H2 MySQL 兼容模式冒烟）：`updateByIds` + 两种 `updateBatch`；`deleteBatch` 逻辑删除。
+- `MysqlRealDbSmokeTest`（21→22 项，`-Dtinyjdbc.smoke=true`）：新增 `test22BatchUpdateAndDeleteAgainstRealMysql`
+  （`updateByIds`、`updateBatch` 两种模式、未命中返回 0、`deleteBatch` 逻辑删除，使用临时表 `tiny_jdbc_smoke_logic_user`）。
+
+### 验证
+
+- 全 reactor 测试通过：core 263 项（含 1 项真库冒烟按 `Assume` 跳过）、starter 8 项、codegen 27 项、example 51 项。
+- **MySQL 真库冒烟已执行**：`MysqlRealDbSmokeTest` 22 项（`-Dtinyjdbc.smoke=true`）在本机 MySQL 5.7 上全部通过，
+  操作临时表 `tiny_jdbc_smoke_logic_user`（跑完即 DROP）；Oracle / PostgreSQL / SQL Server 等方言仍仅通过 SQL 文本断言。
+- H2 真实执行覆盖：example 的 `ExampleBatchUpdateDeleteTest`、`ExampleMysqlModeBatchSmokeTest` 共 6 项通过。
+
+---
+
 ## 2.1.0
 
 > 升级路径：2.0.4 → 2.1.0（含未单独发布的 2.0.5 变更） ｜ 主题：逻辑删除（乐观锁、批量更新/删除增强待续）
@@ -20,25 +82,25 @@
   - **自动改写规则**（仅对声明了 `@LogicDelete` 的实体生效）：
     - `insert` / `batchInsert`：逻辑删除列始终写入 `notDeleteValue`，不受 `ignoreNulls` 影响，并把该值回写到实体字段；
     - `selectById` / `selectByIds` / `select(entity)` / `select(criteria)` / `selectCount` / `paginate`：自动追加逻辑删除过滤，形如 `WHERE (原有条件) AND deleted = notDeleteValue`；
-    - `updateById` / `update(criteria)`：同上；实体更新跳过逻辑删除字段，防止通过实体覆盖删除标记；
+    - `updateById` / `update(criteria)` / `update(lambdaCriteria)`：同上；`updateById` 跳过逻辑删除字段，防止通过实体覆盖删除标记；三者均无法恢复已删除行；
     - `deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)`：转为 `UPDATE ... SET deleted = value[, delete_time = 当前时间] WHERE (原有条件) AND deleted = notDeleteValue`。
   - **用户条件整体加括号**：逻辑删除条件固定以 `AND` 追加，若不包裹用户条件，`a = ? OR b = ?` 会因 `AND` 优先级更高变成 `a = ? OR (b = ? AND deleted = ?)`，已删除数据仍会被查出来 / 更新到；空条件构造器的 `update` / `delete` 依然被拒绝（逻辑删除条件不能替代用户条件）。
   - **参数顺序**：保持 SET → WHERE → 逻辑删除 → HAVING；同一条件构造器被 count 与 data 复用时逻辑删除条件只追加一次（`Criteria.addLogicDeleteCondition` 幂等）。
-  - **用法边界**：`BaseDao` / `SqlAssembler` 入口自动改写；`SQL` 构造器默认不改写，可显式调用 `logicDelete()` 开启（仅单表 select/update/delete）；`JdbcTemplateHelper` 原生 SQL 不自动改写，需要自行在 WHERE 中加 `deleted = 0`；恢复已删除记录请使用原生 SQL。
+  - **用法边界**：`BaseDao` / `SqlAssembler` 入口自动改写；`SQL` 构造器默认不改写，可显式调用 `logicDelete()` 开启（仅单表 select/update/delete）；`JdbcTemplateHelper` 原生 SQL 不自动改写，需要自行在 WHERE 中加 `deleted = 0`；恢复已删除记录请用 SQL 构造器（不调用 `logicDelete()`）或原生 SQL。
   - **设计取舍**：未引入全局 `tiny-jdbc.logic-delete-value` 配置——`SqlAssembler` 为静态无状态设计，引入全局配置会破坏 2.0.x 的上下文隔离模型；每个实体通过注解显式声明删除值，语义更清晰。
 - **`@LogicDelete(deleteTimeField = "...")` 逻辑删除时间**：在 `@LogicDelete` 上指定逻辑删除时间字段名（Java 字段名，每个实体一个），逻辑删除（delete 转为 UPDATE）时同步把该字段更新为当前时间。
   - 支持类型：`LocalDateTime`（`now()`）、`java.util.Date`（`new Date()`）、`Long`（毫秒时间戳）、`Integer`（秒时间戳）；字段不存在、与逻辑删除字段相同、标在 `@Column(exist = false)` 字段上、或类型不支持，解析元数据时均抛 `TinyJdbcException`。
   - 仅 5 条删除路径写入删除时间：`deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)` / `delete(lambdaCriteria)`，SET 参数顺序为 `deleted 值 → 删除时间值 → WHERE 参数`。
   - `updateById` 跳过该字段（与 `deleted` 一样由框架维护，不从实体覆盖）；`insert` 按普通列写入（通常为 NULL）。
   - 每次删除取当前时刻，不在解析期缓存。
-- **`SQL` 构造器的逻辑删除过滤（显式 opt-in）**：`SQL.table(User.class).select().where(...).logicDelete()` 会把用户条件整体加括号后追加 `AND deleted = ?`（与 `BaseDao` 行为一致），`update()` / `delete()` 同理；**不调用则保持原行为**（可用于查询已删除数据）。
+- **`SQL` 构造器的逻辑删除过滤（显式 opt-in）**：`SQL.table(User.class).select().where(...).logicDelete()` 会把用户条件整体加括号后追加 `AND deleted = ?`（与 `BaseDao` 行为一致），`update()` / `delete()` 同理；**不调用则保持原行为**（可用于查询已删除数据，也可用于恢复已删除记录）。
   - 仅支持**单表** `SELECT` / `UPDATE` / `DELETE`；遇到 JOIN、UNION、`from(subQuery)`、`INSERT` / `REPLACE` 直接抛 `TinyJdbcException`，不做猜测性改写。
   - 带表别名时用 `别名.列名` 限定；字符串表名（`SQL.table("t_user")`）与无 `@LogicDelete` 的实体调用即抛异常；`update` / `delete` 仍要求调用方给出 WHERE（不因 `logicDelete()` 放行全表）。
   - `delete()` 仍是物理 `DELETE`：`logicDelete()` 只追加过滤条件，不会改成软删除。
 
 ### 已知限制
 
-- **`updateById` 始终跳过逻辑删除字段**：即使实体把 `deleted` 设回 `0` 也不会写回（不报错、但字段不更新）；若实体除主键外只有该字段，会抛 `updateColumns can not null`。恢复已删除记录请用原生 SQL。
+- **无法通过任何 DAO 更新入口恢复已删除记录**：`updateById` 始终跳过逻辑删除字段与删除时间字段，即使实体把 `deleted` 设回 `0` 也不会写回（不报错、但字段不更新；若实体除主键外只有该字段，会抛 `updateColumns can not null`）；`update(criteria)` / `update(lambdaCriteria)` 虽然可以 `set("deleted", 0)`，但 WHERE 仍会追加 `AND deleted = notDeleteValue`，已删除行被过滤掉，实际更新 0 行。恢复请用 SQL 构造器（不调用 `logicDelete()`）或原生 SQL，并同步清理 `deleteTimeField` 列。
 - **`@LogicDelete` 只能标在持久化字段上**：标在 `@Column(exist = false)` 字段上会抛 `TinyJdbcException`（此前会静默失效）。
 - **`insert` / `batchInsert` 总是写入 `notDeleteValue`**：无法通过实体「插入即已删除」，需要该语义只能用原生 SQL；写入后会同步回写到实体字段。
 - **`truncate` 不参与逻辑删除**：仍是物理清空（DDL）。

@@ -877,7 +877,16 @@ SQL.table(User.class)
 
 > ⚠️ **`delete()` 仍是物理 `DELETE`**：`logicDelete()` 只在 WHERE 中追加过滤条件，不会改为软删除，也不会写入 `deleteTimeField` 指定的删除时间字段。
 > 需要软删除请使用 `BaseDao.delete(...)`，不要对启用了逻辑删除的实体调用 `SQL.logicDelete().delete()`。
-如需恢复已逻辑删除的记录，同样只能通过原生 SQL 执行 `UPDATE ... SET deleted = 0`。
+如需恢复已逻辑删除的记录，**不要调用 `logicDelete()`**（保持默认不追加过滤），用 SQL 构造器或原生 SQL 执行更新，并同步清理删除时间字段：
+
+```java
+userDao.update(SQL.table(User.class).update()
+        .set("deleted", 0)
+        .set("delete_time", (Object) null)
+        .where(c -> c.eq("id", 1L)));
+```
+
+DAO 的 `updateById` / `update(criteria)` / `update(lambdaCriteria)` 均无法恢复已删除行：`updateById` 跳过删除标记列，且三者 WHERE 都会追加 `AND deleted = notDeleteValue` 过滤。
 
 ---
 

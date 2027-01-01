@@ -75,7 +75,8 @@ tiny-jdbc:
 
 - **框架不创建事务边界**：所有 CRUD 走同一个 `JdbcTemplate`，通过 Spring `DataSourceUtils` 参与业务层 `@Transactional`；不提供内部事务、不改变传播行为、不覆盖用户的事务管理器。
 - **`batchInsert` 无原子性保证**：分块循环执行（尤其 `MULTI_VALUE` 模式），中途失败会留下已提交的前几批。需要整批回滚时由业务层加 `@Transactional(rollbackFor = Exception.class)`。
-- **批量返回值是语句级影响行数**：`int[]` 来自 `JdbcTemplate.batchUpdate`，元素个数按实际执行的 SQL 语句数计算，不代表逐实体行数；部分驱动返回 `-2` 表示行数未知。不要用 `affected[i] == 1` 逐行判断成功。
+- **`updateBatch` / `deleteBatch` / `updateByIds` 同样不提供事务边界**：批量更新中途遇到数据库异常时，已执行的行不会自动回滚；需要原子性由业务层加 `@Transactional`。
+- **`batchInsert` 返回值是语句级影响行数**：`int[]` 来自 `JdbcTemplate.batchUpdate`，元素个数按实际执行的 SQL 语句数计算，不代表逐实体行数；部分驱动返回 `-2` 表示行数未知。不要用 `affected[i] == 1` 逐行判断成功。`updateBatch` 的返回数组则与实体集合一一对应，每项是对应实体的真实受影响行数。
 - **自增主键不回写**：`batchInsert` 下自增主键不会回填实体；非自增策略（`ASSIGN_ID` / `NANO_ID` / `ULID` 等）会在批量前逐实体生成并回写。
 
 #### 示例工程
@@ -83,7 +84,7 @@ tiny-jdbc:
 仓库中的 `tiny-jdbc-example` 是 Spring Boot 2.7 可运行示例，默认 H2 内存库（MySQL 兼容模式），`mvn test` 会启动上下文并覆盖全部示例能力：
 
 ```bash
-mvn -pl tiny-jdbc-example -am test                                # 默认 H2，45 个测试（16 基础 + 5 进阶 + 18 逻辑删除 + 2 H2 MySQL 模式冒烟 + 1 SQL 渲染冒烟 + 3 Web 冒烟）
+mvn -pl tiny-jdbc-example -am test                                # 默认 H2，51 个测试（16 基础 + 5 进阶 + 18 逻辑删除 + 2 逻辑删除 MySQL 模式冒烟 + 4 批量更新/删除 + 2 批量 MySQL 模式冒烟 + 1 SQL 渲染冒烟 + 3 Web 冒烟）
 mvn -pl tiny-jdbc-example -am test -Dspring.profiles.active=mysql # 用本地 MySQL 跑同一套用例
 mvn -pl tiny-jdbc-example -am install -DskipTests                 # 首次运行：先把依赖安装到本地仓库
 mvn -pl tiny-jdbc-example spring-boot:run                         # 启动应用（默认 H2，端口 8080）
@@ -94,7 +95,7 @@ mvn -pl tiny-jdbc-example spring-boot:run                         # 启动应用
 | 验证范围 | 方式 | 默认执行 |
 |---|---|---|
 | 内存 SQL 组装 / 行为断言 | `mvn clean test`（core / starter / codegen / example 默认 H2） | ✅ |
-| 真实 MySQL 驱动行为（自增回写、方言分页、事务回滚、类型转换、逻辑删除） | `mvn -q -pl tiny-jdbc-core -Dtest=MysqlRealDbSmokeTest -Dtinyjdbc.smoke=true -Dtinyjdbc.smoke.url="jdbc:mysql://127.0.0.1:3306/xxl_job?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai" -Dtinyjdbc.smoke.user=root -Dtinyjdbc.smoke.password=123654 test` | ❌ 需显式开启；仅创建并清理临时表 `tiny_jdbc_smoke_user` 与 `tiny_jdbc_smoke_logic_user` |
+| 真实 MySQL 驱动行为（自增回写、方言分页、事务回滚、类型转换、逻辑删除、批量更新/删除） | `mvn -q -pl tiny-jdbc-core -Dtest=MysqlRealDbSmokeTest -Dtinyjdbc.smoke=true -Dtinyjdbc.smoke.url="jdbc:mysql://127.0.0.1:3306/xxl_job?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai" -Dtinyjdbc.smoke.user=root -Dtinyjdbc.smoke.password=123654 test` | ❌ 需显式开启；仅创建并清理临时表 `tiny_jdbc_smoke_user` 与 `tiny_jdbc_smoke_logic_user` |
 | 真实 MySQL 示例全量 | `mvn -pl tiny-jdbc-example -am test -Dspring.profiles.active=mysql` | ❌ 需本地 MySQL 与环境变量 `MYSQL_USER` / `MYSQL_PASSWORD` |
 | Oracle / DB2 / PostgreSQL / SQL Server 真库 | 维护者手工验证 | ❌ 单测仅断言生成的分页 SQL 文本 |
 
@@ -117,6 +118,7 @@ MySQL 连接与建表脚本：
 | 原生 SQL | `selectMap` / `selectSingleColumn` / `selectOneObject` / `paginateMap` / `update(sql, params)`、`JdbcTemplateHelper.selectMap` 分组统计与单值查询 | `selectMapRaw()` / `rawCount()` 等 |
 | 分页 | 按条件 / 实体 / 原生 SQL / SQL 构造器四种入口，`total`/`pages` | `page()` / `pageByEntity()` / `pageBySql()` / `sqlBuilderPage()` |
 | 批量 | `JDBC_BATCH` / `MULTI_VALUE` / 默认模式三种，均带 `@Transactional` | `batchInsert*()` |
+| 批量更新/删除 | `updateByIds` 按主键集合更新非空字段、`updateBatch` 逐实体更新（两种 BatchMode）、`deleteBatch` 按实体主键批量删除 | `BatchUser` / `BatchUserService` / `ExampleBatchUpdateDeleteTest` / `ExampleMysqlModeBatchSmokeTest` |
 | 自定义 SPI | 自定义 ID 生成器、插入/更新/条件更新自动填充、`@Order` SQL 拦截器 | `config/` 包、`ExampleMetaObjectHandler` |
 | 手工获取 ID | 注入 `TinyJdbcRuntime` 取雪花 ID；`ObjectId` / UUID / NanoId / ULID | `nextSnowflakeId()` / `nextOtherIds()` |
 | 内置主键策略 | `ASSIGN_ID` / `UUID` / `OBJECT_ID` / `NANO_ID` / `ULID` 五种实体主键策略，插入即回写 | `SnowflakeIdUser` / `UuidIdUser` 等实体与 `insert*User()` |
@@ -413,7 +415,7 @@ private LocalDateTime deleteTime;   // 也支持 java.util.Date / Long（毫秒�
 |---|---|
 | `insert` / `batchInsert` | 逻辑删除列始终写入 `notDeleteValue`（不受 `ignoreNulls` 影响），并把该值回写到实体字段 |
 | `selectById` / `selectByIds` / `select(entity)` / `select(criteria)` / `selectCount` / `paginate` | 自动追加逻辑删除过滤：`WHERE (原有条件) AND deleted = notDeleteValue` |
-| `updateById` / `update(criteria)` | 同上；`updateById` 的实体更新跳过逻辑删除字段（与逻辑删除时间字段） |
+| `updateById` / `update(criteria)` / `update(lambdaCriteria)` | 同上；`updateById` 的实体更新跳过逻辑删除字段（与逻辑删除时间字段）；三者均无法更新 / 恢复已删除行 |
 | `deleteById` / `deleteByIds` / `delete(entity)` / `delete(criteria)` | 转为 `UPDATE ... SET deleted = value[, delete_time = 当前时间] WHERE (原有条件) AND deleted = notDeleteValue` |
 | `truncate` | 不变（DDL） |
 
@@ -428,7 +430,20 @@ private LocalDateTime deleteTime;   // 也支持 java.util.Date / Long（毫秒�
 （仅单表 `SELECT` / `UPDATE` / `DELETE`，JOIN / UNION / `from(subQuery)` / `INSERT` 会抛 `TinyJdbcException`；
 WHERE 内的条件子查询如 `in(SQL)` / `exists(SQL)` 允许，只过滤主表，子查询自身不自动追加逻辑删除条件）；
 `JdbcTemplateHelper` 原生 SQL 不自动改写，需要自行在 WHERE 中加 `deleted = 0`。
-逻辑删除不会自动过滤已删除记录的「恢复」，如需恢复请使用原生 SQL。
+
+「恢复已删除记录」不属于自动改写范围：`updateById` / `update(criteria)` / `update(lambdaCriteria)` 均无法恢复已删除行（原因见下方已知限制）。
+恢复请走 **SQL 构造器（不要调用 `logicDelete()`，保持默认不追加过滤）** 或原生 SQL，并同步清空删除时间字段：
+
+```java
+// 恢复：SQL 构造器默认不追加逻辑删除条件，切勿调用 logicDelete()
+userDao.update(SQL.table(User.class).update()
+        .set("deleted", 0)
+        .set("delete_time", (Object) null)   // 若配置了 deleteTimeField，恢复时同步清理
+        .where(c -> c.eq("id", 1L)));
+
+// 或原生 SQL
+jdbcHelper.update("UPDATE sys_user SET deleted = 0, delete_time = NULL WHERE id = ?", 1L);
+```
 
 **SQL 构造器显式开启逻辑删除**（默认关闭，不调用即保持原行为）：
 
@@ -444,7 +459,10 @@ List<User> alive = userDao.select(SQL.table(User.class)
 
 **已知限制**：
 
-- `updateById` 始终跳过逻辑删除字段：即使实体把 `deleted` 设回 `0` 也不会写回（不报错但不生效），恢复已删除记录请用原生 SQL。
+- **无法通过任何 DAO 更新入口恢复已删除记录**：
+  - `updateById` 始终跳过逻辑删除字段与删除时间字段：即使实体把 `deleted` 设回 `0` 也不会写回（不报错但不生效；若实体除主键外只有该字段，会抛 `updateColumns can not null`）；
+  - `update(criteria)` / `update(lambdaCriteria)` 虽然允许 `set("deleted", 0)`，但 WHERE 仍会追加 `AND deleted = notDeleteValue`，已删除行被过滤掉，实际更新 0 行；
+  - 恢复请用 SQL 构造器（不调用 `logicDelete()`）或原生 SQL，并同步处理 `deleteTimeField` 对应列。
 - `@LogicDelete` 只能标在持久化字段上，标在 `@Column(exist = false)` 字段上会抛 `TinyJdbcException`。
 - `insert` / `batchInsert` 始终写入 `notDeleteValue` 并回写到实体字段，无法通过实体「插入即已删除」；需要该语义请用原生 SQL。
 - 逻辑删除时间字段（`deleteTimeField`）的 `Integer` 类型是秒级时间戳（2038 年溢出），`Long` 为毫秒；精度或年限有要求时用 `LocalDateTime` / `Date`。
@@ -508,6 +526,10 @@ List<User> alive = userDao.select(SQL.table(User.class)
 | `int updateById(T entity, boolean ignoreNulls);`                               | 根据entity提供SET子句，主键值提供WHERE条件，执行修改，可选择是否忽略entity里值为null的属性           |
 | `int update(UpdateCriteria<T> criteria);`                                      | 只根据条件构造器来构建，需配合.set方法来使用                                            |
 | `int update(LambdaUpdateCriteria<T> criteria);`                                | 只根据条件构造器（lambda）来构建，需配合.set方法来使用                                    |
+| `int updateByIds(Collection<? extends ID> ids, T entity);`                     | 按主键集合批量更新实体非空字段（`UPDATE ... SET 非空列=? WHERE id IN (...) [AND deleted=?]`）；逻辑删除实体自动过滤已删除行；不支持 null 主键集合/元素 |
+| `int[] updateBatch(Collection<T> entities);`                                  | 批量按主键更新（默认忽略 null，使用运行时默认 `BatchMode`）；返回逐实体真实受影响行数（0 表示主键未命中）；不提供事务边界 |
+| `int[] updateBatch(Collection<T> entities, boolean ignoreNulls);`             | 同上，可指定是否忽略 null 字段 |
+| `int[] updateBatch(Collection<T> entities, boolean ignoreNulls, BatchMode mode);` | 批量按主键更新并显式指定模式：`JDBC_BATCH` 使用同一 SQL 调用 `batchUpdate`（要求各实体 SET 列一致）；`MULTI_VALUE` 因标准 SQL 无多值 UPDATE 形态，退化为逐实体执行（允许列集不同）；两者返回数组均与实体集合一一对应、为真实受影响行数 |
 
 
 ### 删除操作
@@ -522,6 +544,7 @@ List<User> alive = userDao.select(SQL.table(User.class)
 | `int delete(T entity);`                         | 根据entity里的属性值进行删除，entity里不为null的属性，将作为where参数 |
 | `int delete(UpdateCriteria<T> criteria);`       | 根据条件构造器，将作为where参数                            |
 | `int delete(LambdaUpdateCriteria<T> criteria);` | 根据条件构造器（lambda），将作为where参数                    |
+| `int deleteBatch(Collection<T> entities);`      | 按实体主键批量删除：提取集合中各实体主键后等价于 `deleteByIds(ids)`；逻辑删除实体转为单条 UPDATE 并写 `delete_time`，物理删除执行单条 DELETE；含 null 实体/null 主键会抛异常 |
 
 
 ### DDL操作
@@ -1364,7 +1387,19 @@ Long id = project.getId();
 // 使用实体类插入一条数据，并返回数据库自增的主键值，默认忽略null
 int result = projectDao.insertReturnAutoIncrement(project);
 
+// 批量插入实体集合，默认忽略null、使用运行时默认BatchMode；注意返回的是语句级影响行数，不代表逐实体真实行数，且批量下自增主键不回写实体
+List<TProjectInfo> toInsert = new ArrayList<>();
+toInsert.add(entity1);
+toInsert.add(entity2);
+int[] results = projectDao.batchInsert(toInsert);
+
+// 批量插入并显式指定模式：MULTI_VALUE 把集合切块后生成单条多值 INSERT ... VALUES (...),(...)，减少网络往返（默认按 batchInsertSize 配置分块）；
+// JDBC_BATCH 用同一SQL走 JdbcTemplate.batchUpdate，要求各实体生成的列集一致（否则抛异常）
+int[] results2 = projectDao.batchInsert(toInsert, true, BatchMode.MULTI_VALUE);
+
 ```
+
+> 批量插入没有框架内部事务边界，分块循环执行中途失败会留下已提交的前几批，需要整批回滚请由业务层加 `@Transactional`；非自增主键策略（`ASSIGN_ID` / `NANO_ID` / `ULID` 等）会在批量前逐实体生成并回写。
 
 1. 更新操作
 
@@ -1405,7 +1440,27 @@ int result = baseDao.update(criteria);
 // 只根据条件构造器（Lambda）作为条件更新一条数据，等价于 `update t_project_info set project_name='测试项目' where id=1`
 LambdaUpdateCriteria<TProjectInfo> criteria = new LambdaUpdateCriteria<>().set(TProjectInfo::getProjectName, "测试项目").eq("id", 1L);
 int result = baseDao.update(criteria);
+
+// 按主键集合批量更新非空字段，等价于一条 SQL `update t_project_info set project_name=? where id in (1, 5)`；逻辑删除实体自动追加 `AND deleted=0` 过滤已删除行
+List<Long> ids = new ArrayList<Long>();
+ids.add(1L);
+ids.add(5L);
+TProjectInfo patch = new TProjectInfo();
+patch.setProjectName("统一改名");
+int result = baseDao.updateByIds(ids, patch);
+
+// 批量按主键更新实体集合，默认忽略null、使用运行时默认BatchMode；返回数组与集合一一对应，每个元素是对应实体的真实受影响行数（0表示主键未命中）
+List<TProjectInfo> entities = new ArrayList<>();
+entities.add(entity1);
+entities.add(entity2);
+int[] results = baseDao.updateBatch(entities);
+
+// 批量更新并显式指定模式：JDBC_BATCH 用同一SQL走 batchUpdate，要求各实体生成的SET列一致（否则抛异常，可换 MULTI_VALUE）；
+// MULTI_VALUE 因标准SQL无多值UPDATE形态，退化为逐实体执行，允许各实体列集不同，但没有批量往返优化
+int[] results2 = baseDao.updateBatch(entities, true, BatchMode.JDBC_BATCH);
 ```
+
+> 批量更新没有框架内部事务边界，中途失败时已执行的行不会自动回滚，需要原子性请由业务层加 `@Transactional`。
 
 1. 删除操作
 
@@ -1437,6 +1492,13 @@ int result = baseDao.delete(criteria);
 // 根据条件构造器作为查询条件删除一条数据，等价于 `delete from t_project_info where id = 1`
 UpdateCriteria<TProjectInfo> criteria = new UpdateCriteria<>().eq("id", 1L);
 int result = baseDao.delete(criteria);
+
+// 按实体主键批量删除：提取集合中各实体主键后等价于 deleteByIds(ids)；
+// 逻辑删除实体转为单条 UPDATE 并写 delete_time，物理删除执行单条 DELETE；集合内含null实体/null主键会抛异常
+List<TProjectInfo> toDelete = new ArrayList<>();
+toDelete.add(project1);
+toDelete.add(project2);
+int result = baseDao.deleteBatch(toDelete);
 ```
 
 ## 15、安全使用说明
