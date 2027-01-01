@@ -48,3 +48,13 @@ CREATE TABLE sys_logic_user (
     deleted INT DEFAULT 0,
     delete_time DATETIME
 );
+
+-- 批量更新/删除 + 逻辑删除示例表
+DROP TABLE IF EXISTS sys_batch_user;
+CREATE TABLE sys_batch_user (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_name VARCHAR(64),
+    status INT,
+    deleted INT DEFAULT 0,
+    delete_time DATETIME
+);

@@ -227,7 +227,12 @@ public class SqlAssembler {
             ReflectUtils.makeAccessible(field);
             Id idAnnotation = field.getAnnotation(Id.class);
             String column = tableInfo.getColumn(field.getName());
-            Object value = getFieldValue(field, object);
+            Object value;
+            try {
+                value = field.get(object);
+            } catch (IllegalAccessException e) {
+                throw new TinyJdbcException("get field value failed: " + field.getName(), e);
+            }
             if (tableInfo.isLogicDelete() && field == tableInfo.getLogicDeleteField()) {
                 value = tableInfo.getLogicNotDeleteValue();
                 // 与单条插入一致：回写实体字段，避免实体与数据库状态不一致
@@ -252,14 +257,16 @@ public class SqlAssembler {
         return items;
     }
 
-    private static Object getFieldValue(Field field, Object object) {
-        try {
-            return field.get(object);
-        } catch (IllegalAccessException e) {
-            throw new TinyJdbcException("get field value failed: " + field.getName(), e);
-        }
-    }
-
+    /**
+     * 校验批量插入中后续实体的列集合与首行完全一致（列名与顺序均需相同）。
+     *
+     * <p>批量插入要求所有实体解析出的列一致，否则多值 VALUES 无法对齐；
+     * 不一致时由调用方抛出 {@link TinyJdbcException}。</p>
+     *
+     * @param columns 首行解析出的列名列表
+     * @param items   当前实体解析出的列项列表
+     * @return true=列名与顺序均一致
+     */
     private static boolean sameColumns(List<String> columns, List<ColumnItem> items) {
         if (columns.size() != items.size()) {
             return false;
@@ -458,6 +465,85 @@ public class SqlAssembler {
         SqlProvider so = new SqlProvider();
         so.setSql(sql);
         so.setParameters(criteria.getParameters());
+        return so;
+    }
+
+    /**
+     * 构建按主键集合批量更新的 SQL：{@code UPDATE table SET 非空列 WHERE id IN (?,...) [AND deleted = ?]}。
+     *
+     * <p>只更新 {@code entity} 的非空字段；忽略主键、逻辑删除列与删除时间列。</p>
+     *
+     * @param clazz  实体类型
+     * @param ids    主键值列表（不能为空，元素不能为 null）
+     * @param entity 提供待更新非空字段的实体，不能为 null
+     * @return 组装好的 SqlProvider
+     */
+    public static SqlProvider buildUpdateByIdsSql(Class<?> clazz, List<Object> ids, Object entity) {
+        if (ids == null || ids.isEmpty()) {
+            throw new TinyJdbcException("updateByIds ids cannot be null or empty");
+        }
+        for (Object id : ids) {
+            if (id == null) {
+                throw new TinyJdbcException("updateByIds ids cannot contain null");
+            }
+        }
+        if (entity == null) {
+            throw new TinyJdbcException("updateByIds entity cannot be null");
+        }
+        String tableName = TableParserUtils.getTableName(clazz);
+        TableInfo tableInfo = TableParserUtils.getTableInfo(clazz);
+        String primaryKeyColumn = requirePrimaryKeyColumn(tableInfo);
+
+        StringBuilder setColumns = new StringBuilder();
+        List<Object> parameters = new ArrayList<>();
+        Field[] fields = TableParserUtils.resolveFields(entity);
+        for (Field field : fields) {
+            if (!tableInfo.isPersistentField(field.getName())) {
+                continue;
+            }
+            if (field.getAnnotation(Id.class) != null) {
+                continue;
+            }
+            if (tableInfo.isLogicDelete() && field == tableInfo.getLogicDeleteField()) {
+                continue;
+            }
+            String column = tableInfo.getColumn(field.getName());
+            if (tableInfo.hasLogicDeleteTime() && column.equals(tableInfo.getLogicDeleteTimeColumn())) {
+                continue;
+            }
+            ReflectUtils.makeAccessible(field);
+            Object value;
+            try {
+                value = field.get(entity);
+            } catch (IllegalArgumentException | IllegalAccessException e) {
+                throw new TinyJdbcException("get field value failed: " + field.getName(), e);
+            }
+            if (value == null) {
+                continue;
+            }
+            if (setColumns.length() > 0) {
+                setColumns.append(",");
+            }
+            setColumns.append(column).append("=?");
+            parameters.add(value);
+        }
+        if (setColumns.length() == 0) {
+            throw new TinyJdbcException("SqlAssembler buildUpdateByIdsSql updateColumns can not null!");
+        }
+
+        String placeholders = IntStream.range(0, ids.size())
+                .mapToObj(i -> "?").collect(Collectors.joining(",", "(", ")"));
+        StringBuilder sql = new StringBuilder("UPDATE ").append(tableName)
+                .append(" SET ").append(setColumns)
+                .append(" WHERE ").append(primaryKeyColumn).append(" IN ").append(placeholders);
+        parameters.addAll(ids);
+        if (tableInfo.isLogicDelete()) {
+            sql.append(" AND ").append(tableInfo.getLogicDeleteColumn()).append("=?");
+            parameters.add(tableInfo.getLogicNotDeleteValue());
+        }
+        SqlProvider so = new SqlProvider();
+        so.setSql(sql.toString());
+        so.setParameters(parameters);
         return so;
     }
 

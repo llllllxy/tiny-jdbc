@@ -543,16 +543,83 @@ public class MysqlRealDbSmokeTest {
         Assert.assertNotNull("delete(lambda) 应写入 delete_time", deleteTimeOf(lambdaUser.getId()));
     }
 
-    private static LogicSmokeUser newLogicSmokeUser(String name, int age) {
-        LogicSmokeUser u = new LogicSmokeUser();
-        u.setName(name);
-        u.setAge(age);
-        return u;
+    @Test
+    public void test22BatchUpdateAndDeleteAgainstRealMysql() {
+        LogicSupport logic = new LogicSupport(jdbc, support.getDataSource());
+        LogicSmokeUser a = newLogicSmokeUser("batch-a", 100);
+        LogicSmokeUser b = newLogicSmokeUser("batch-b", 100);
+        LogicSmokeUser c = newLogicSmokeUser("batch-c", 100);
+        logic.insert(a);
+        logic.insert(b);
+        logic.insert(c);
+
+        // updateByIds：非空字段批量更新，逻辑删除过滤生效
+        LogicSmokeUser patch = new LogicSmokeUser();
+        patch.setName("batch-renamed");
+        Assert.assertEquals(2, logic.updateByIds(Arrays.asList(a.getId(), b.getId()), patch));
+        Assert.assertEquals("batch-renamed", nameOfLogicRow(a.getId()));
+        Assert.assertEquals("batch-renamed", nameOfLogicRow(b.getId()));
+        Assert.assertEquals("batch-c", nameOfLogicRow(c.getId()));
+
+        // updateBatch JDBC_BATCH
+        LogicSmokeUser la = logic.selectById(a.getId());
+        LogicSmokeUser lb = logic.selectById(b.getId());
+        la.setAge(101);
+        lb.setAge(102);
+        int[] jdbcResult = logic.updateBatch(Arrays.asList(la, lb), true, BatchMode.JDBC_BATCH);
+        Assert.assertEquals("[1, 1]", Arrays.toString(jdbcResult));
+        Assert.assertEquals(Integer.valueOf(101), ageOf(a.getId()));
+        Assert.assertEquals(Integer.valueOf(102), ageOf(b.getId()));
+
+        // updateBatch MULTI_VALUE：逐实体执行，允许列集不同
+        LogicSmokeUser ma = logic.selectById(a.getId());
+        LogicSmokeUser mb = logic.selectById(b.getId());
+        ma.setName("batch-a-updated");
+        ma.setAge(103);
+        mb.setAge(104);
+        int[] multiResult = logic.updateBatch(Arrays.asList(ma, mb), true, BatchMode.MULTI_VALUE);
+        Assert.assertEquals("[1, 1]", Arrays.toString(multiResult));
+        Assert.assertEquals("batch-a-updated", nameOfLogicRow(a.getId()));
+        Assert.assertEquals("batch-renamed", nameOfLogicRow(b.getId()));
+        Assert.assertEquals(Integer.valueOf(103), ageOf(a.getId()));
+        Assert.assertEquals(Integer.valueOf(104), ageOf(b.getId()));
+
+        // 主键未命中返回 0，不抛异常
+        LogicSmokeUser missing = new LogicSmokeUser();
+        missing.setId(-999999L);
+        missing.setAge(105);
+        int[] missingResult = logic.updateBatch(Collections.singletonList(missing), true, BatchMode.JDBC_BATCH);
+        Assert.assertEquals("[0]", Arrays.toString(missingResult));
+
+        // deleteBatch：提取主键走 deleteByIds，逻辑删除 + delete_time
+        List<LogicSmokeUser> toDelete = new ArrayList<>();
+        for (Long id : Arrays.asList(a.getId(), b.getId(), c.getId())) {
+            LogicSmokeUser e = new LogicSmokeUser();
+            e.setId(id);
+            toDelete.add(e);
+        }
+        Assert.assertEquals(3, logic.deleteBatch(toDelete));
+        Assert.assertEquals("deleted=1", Integer.valueOf(1), deletedOf(a.getId()));
+        Assert.assertEquals("deleted=1", Integer.valueOf(1), deletedOf(b.getId()));
+        Assert.assertEquals("deleted=1", Integer.valueOf(1), deletedOf(c.getId()));
+        Assert.assertNotNull(deleteTimeOf(a.getId()));
+        Assert.assertNull(logic.selectById(a.getId()));
+    }
+
+    private static String nameOfLogicRow(Long id) {
+        return jdbc.queryForObject("SELECT name FROM " + LOGIC_TABLE + " WHERE id = ?", String.class, id);
     }
 
     private static java.sql.Timestamp deleteTimeOf(Long id) {
         return jdbc.queryForObject("SELECT delete_time FROM " + LOGIC_TABLE + " WHERE id = ?",
                 java.sql.Timestamp.class, id);
+    }
+
+    private static LogicSmokeUser newLogicSmokeUser(String name, int age) {
+        LogicSmokeUser u = new LogicSmokeUser();
+        u.setName(name);
+        u.setAge(age);
+        return u;
     }
 
     private static Integer deletedOf(Long id) {

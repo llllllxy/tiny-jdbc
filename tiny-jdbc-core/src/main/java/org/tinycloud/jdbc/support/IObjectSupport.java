@@ -76,6 +76,45 @@ public interface IObjectSupport<T, ID extends Serializable> {
     int update(LambdaUpdateCriteria<T> lambdaCriteria);
 
     /**
+     * 按主键集合更新实体中的非空字段。
+     * <p>
+     * 生成单条 {@code UPDATE ... SET 非空列=? WHERE id IN (?,...) [AND deleted = notDeleteValue]}，
+     * 返回总受影响行数。主键、逻辑删除列、删除时间列的实体值不参与 SET。
+     * </p>
+     *
+     * @param ids    主键集合，支持任意 {@link Collection}（如 List / Set），不能为 null、空或含 null 元素
+     * @param entity 提供待更新非空字段的实体，不能为 null
+     * @return int 受影响行数
+     */
+    int updateByIds(Collection<? extends ID> ids, T entity);
+
+    /**
+     * 批量按主键更新实体（默认忽略 null 字段，使用运行时默认 {@code BatchMode}）。
+     *
+     * <p>返回数组长度与实体集合一致，每个元素为对应实体的真实受影响行数；无内部事务边界，见
+     * {@link #updateBatch(Collection, boolean)}。</p>
+     *
+     * @param entities 待更新实体集合，不能为 null、空或含 null 元素，且每个实体主键不能为空
+     * @return 逐实体受影响行数数组
+     */
+    default int[] updateBatch(Collection<T> entities) {
+        return this.updateBatch(entities, true);
+    }
+
+    /**
+     * 批量按主键更新实体，可指定是否忽略 null 字段。
+     *
+     * <p>返回数组长度与实体集合一致，每个元素为对应实体的真实受影响行数（0 表示该主键未命中，不抛异常）。
+     * 该操作<b>不提供内部事务边界</b>：逐条/分批执行中途失败时，已执行的行不会自动回滚，
+     * 需要原子性请由业务层加 {@code @Transactional}。</p>
+     *
+     * @param entities    待更新实体集合，不能为 null、空或含 null 元素，且每个实体主键不能为空
+     * @param ignoreNulls 是否忽略 null 字段（true 只更新非空字段，false 包含 null 字段）
+     * @return 逐实体受影响行数数组
+     */
+    int[] updateBatch(Collection<T> entities, boolean ignoreNulls);
+
+    /**
      * 持久化删除给定的实例
      *
      * @param entity 实例
@@ -118,6 +157,19 @@ public interface IObjectSupport<T, ID extends Serializable> {
      * @return int 删除数量
      */
     int deleteByIds(Collection<? extends ID> ids);
+
+    /**
+     * 按实体主键批量删除（内部提取各实体主键后等价于 {@link #deleteByIds(Collection)}）。
+     * <p>
+     * 逻辑删除实体转为单条 {@code UPDATE ... WHERE id IN (...) AND deleted = notDeleteValue}，
+     * 物理删除实体执行单条 {@code DELETE ... WHERE id IN (...)}。只使用实体主键，不将其它字段作为条件；
+     * 含 null 实体或 null 主键会直接抛异常。与 {@code batchInsert} 一样不提供内部事务边界。
+     * </p>
+     *
+     * @param entities 实体集合，不能为 null、空或含 null 元素，且每个实体主键不能为空
+     * @return int 受影响行数
+     */
+    int deleteBatch(Collection<T> entities);
 
     /**
      * 根据ID列表进行批量删除

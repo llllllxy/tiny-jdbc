@@ -28,6 +28,9 @@ import org.tinycloud.jdbc.page.PageHandleResult;
 import org.tinycloud.jdbc.sql.SQL;
 import org.tinycloud.jdbc.util.ArrayUtils;
 import org.tinycloud.jdbc.util.CollectionUtils;
+import org.tinycloud.jdbc.util.ReflectUtils;
+import org.tinycloud.jdbc.util.TableInfo;
+import org.tinycloud.jdbc.util.TableParserUtils;
 import org.tinycloud.jdbc.util.TableRowMapper;
 
 import java.io.Serializable;
@@ -75,8 +78,8 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
                     + ", please specify the generic type of the DAO explicitly");
         }
         Class<?> resolved = resolvedArgs[0];
-        entityClass = (Class<T>) resolved;
-        rowMapper = TableRowMapper.newInstance(entityClass);
+        this.entityClass = (Class<T>) resolved;
+        this.rowMapper = TableRowMapper.newInstance(this.entityClass);
     }
 
     // ======================== 抽离的私有工具方法（加do前缀） ========================
@@ -207,7 +210,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (metaObjectHandler == null) {
             return;
         }
-        metaObjectHandler.updateCriteriaFill(criteria, entityClass);
+        metaObjectHandler.updateCriteriaFill(criteria, this.entityClass);
     }
 
     /**
@@ -221,7 +224,34 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (metaObjectHandler == null) {
             return;
         }
-        metaObjectHandler.updateLambdaCriteriaFill(criteria, entityClass);
+        metaObjectHandler.updateLambdaCriteriaFill(criteria, this.entityClass);
+    }
+
+    /**
+     * 私有工具方法：读取实体字段值（兼容 private 字段，供 deleteBatch 提取主键使用）。
+     */
+    private static Object doReadField(Field field, Object target) {
+        ReflectUtils.makeAccessible(field);
+        try {
+            return field.get(target);
+        } catch (IllegalAccessException e) {
+            throw new TinyJdbcException("get field value failed: " + field.getName(), e);
+        }
+    }
+
+    /**
+     * 私有工具方法：读取实体主键值，供批量删除使用。
+     */
+    private Object doReadPrimaryKey(TableInfo tableInfo, Object entity) {
+        String primaryKeyColumn = tableInfo.getPrimaryKeyColumn();
+        if (primaryKeyColumn == null) {
+            return null;
+        }
+        Field primaryKeyField = tableInfo.getFieldByColumn(primaryKeyColumn);
+        if (primaryKeyField == null) {
+            return null;
+        }
+        return doReadField(primaryKeyField, entity);
     }
 
 
@@ -230,7 +260,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
     @Override
     public List<T> select(String sql, Object... params) {
         // 调用加do前缀的方法
-        return this.doQuery(sql, rowMapper, params);
+        return this.doQuery(sql, this.rowMapper, params);
     }
 
     @Override
@@ -256,12 +286,12 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
     @Override
     public Page<T> paginate(String sql, Page<T> page, final Object... params) {
         PageCheck.check(page);
-        PageHandleResult handleResult = getPageHandle().handle(sql, page.getPageNum(), page.getPageSize());
+        PageHandleResult handleResult = this.getPageHandle().handle(sql, page.getPageNum(), page.getPageSize());
         // 查询总共数量
         Long count = this.doQueryForObject(handleResult.getCountSql(), Long.class, params);
         List<T> records;
         if (count != null && count > 0L) {
-            records = this.doQuery(handleResult.getPageSql(), rowMapper, ArrayUtils.mergeArrays(params, handleResult.getParameters()));
+            records = this.doQuery(handleResult.getPageSql(), this.rowMapper, ArrayUtils.mergeArrays(params, handleResult.getParameters()));
         } else {
             records = new ArrayList<>();
         }
@@ -273,7 +303,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
     @Override
     public <F> Page<F> paginate(String sql, Class<F> clazz, Page<F> page, final Object... params) {
         PageCheck.check(page);
-        PageHandleResult handleResult = getPageHandle().handle(sql, page.getPageNum(), page.getPageSize());
+        PageHandleResult handleResult = this.getPageHandle().handle(sql, page.getPageNum(), page.getPageSize());
         // 查询总共数量
         Long count = this.doQueryForObject(handleResult.getCountSql(), Long.class, params);
         List<F> records;
@@ -290,7 +320,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
     @Override
     public Page<Map<String, Object>> paginateMap(String sql, Page<Map<String, Object>> page, Object... params) {
         PageCheck.check(page);
-        PageHandleResult handleResult = getPageHandle().handle(sql, page.getPageNum(), page.getPageSize());
+        PageHandleResult handleResult = this.getPageHandle().handle(sql, page.getPageNum(), page.getPageSize());
         // 查询总共数量
         Long count = this.doQueryForObject(handleResult.getCountSql(), Long.class, params);
         List<Map<String, Object>> records;
@@ -359,7 +389,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (id == null) {
             throw new TinyJdbcException("selectById id cannot be null");
         }
-        SqlProvider sqlProvider = SqlAssembler.buildSelectByIdSql(id, entityClass);
+        SqlProvider sqlProvider = SqlAssembler.buildSelectByIdSql(id, this.entityClass);
         return this.selectOne(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
@@ -369,7 +399,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
             throw new TinyJdbcException("selectByIds ids cannot be null or empty");
         }
         // Set 等无序集合的迭代顺序与插入顺序不同，生成的参数顺序随之变化（IN 语义不依赖顺序）
-        SqlProvider sqlProvider = SqlAssembler.buildSelectByIdsSql(entityClass, new ArrayList<Object>(ids));
+        SqlProvider sqlProvider = SqlAssembler.buildSelectByIdsSql(this.entityClass, new ArrayList<Object>(ids));
         return this.select(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
@@ -387,7 +417,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (criteria == null) {
             throw new TinyJdbcException("select criteria cannot be null");
         }
-        SqlProvider sqlProvider = SqlAssembler.buildSelectCriteriaSql(criteria, entityClass);
+        SqlProvider sqlProvider = SqlAssembler.buildSelectCriteriaSql(criteria, this.entityClass);
         return this.select(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
@@ -396,7 +426,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (lambdaCriteria == null) {
             throw new TinyJdbcException("select lambdaCriteria cannot be null");
         }
-        SqlProvider sqlProvider = SqlAssembler.buildSelectLambdaCriteriaSql(lambdaCriteria, entityClass);
+        SqlProvider sqlProvider = SqlAssembler.buildSelectLambdaCriteriaSql(lambdaCriteria, this.entityClass);
         return this.select(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
@@ -415,8 +445,8 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
             throw new TinyJdbcException("paginate criteria cannot be null");
         }
         return this.paginateByCriteria(
-                SqlAssembler.buildSelectCountCriteriaSql(criteria, entityClass),
-                SqlAssembler.buildSelectCriteriaSql(criteria, entityClass), page, rowMapper);
+                SqlAssembler.buildSelectCountCriteriaSql(criteria, this.entityClass),
+                SqlAssembler.buildSelectCriteriaSql(criteria, this.entityClass), page, this.rowMapper);
     }
 
     @Override
@@ -425,8 +455,8 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
             throw new TinyJdbcException("paginate lambdaCriteria cannot be null");
         }
         return this.paginateByCriteria(
-                SqlAssembler.buildSelectCountLambdaCriteriaSql(lambdaCriteria, entityClass),
-                SqlAssembler.buildSelectLambdaCriteriaSql(lambdaCriteria, entityClass), page, rowMapper);
+                SqlAssembler.buildSelectCountLambdaCriteriaSql(lambdaCriteria, this.entityClass),
+                SqlAssembler.buildSelectLambdaCriteriaSql(lambdaCriteria, this.entityClass), page, this.rowMapper);
     }
 
     @Override
@@ -434,8 +464,8 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (criteria == null) {
             throw new TinyJdbcException("criteria cannot be null");
         }
-        SqlProvider sqlProvider = SqlAssembler.buildSelectCountCriteriaSql(criteria, entityClass);
-        return selectOneObject(sqlProvider.getSql(), Long.class, sqlProvider.getParameters().toArray());
+        SqlProvider sqlProvider = SqlAssembler.buildSelectCountCriteriaSql(criteria, this.entityClass);
+        return this.selectOneObject(sqlProvider.getSql(), Long.class, sqlProvider.getParameters().toArray());
     }
 
     @Override
@@ -443,13 +473,13 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (lambdaCriteria == null) {
             throw new TinyJdbcException("lambdaCriteria cannot be null");
         }
-        SqlProvider sqlProvider = SqlAssembler.buildSelectCountLambdaCriteriaSql(lambdaCriteria, entityClass);
-        return selectOneObject(sqlProvider.getSql(), Long.class, sqlProvider.getParameters().toArray());
+        SqlProvider sqlProvider = SqlAssembler.buildSelectCountLambdaCriteriaSql(lambdaCriteria, this.entityClass);
+        return this.selectOneObject(sqlProvider.getSql(), Long.class, sqlProvider.getParameters().toArray());
     }
 
     @Override
     public int insert(T entity) {
-        return insert(entity, true);
+        return this.insert(entity, true);
     }
 
     @Override
@@ -487,7 +517,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
 
     @Override
     public int updateById(T entity) {
-        return updateById(entity, true);
+        return this.updateById(entity, true);
     }
 
     @Override
@@ -500,7 +530,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (CollectionUtils.isEmpty(sqlProvider.getParameters())) {
             throw new TinyJdbcException("update parameters cannot be null");
         }
-        return update(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+        return this.update(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
     @Override
@@ -509,11 +539,11 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
             throw new TinyJdbcException("criteria cannot be null");
         }
         this.doUpdateCriteriaFill(criteria);
-        SqlProvider sqlProvider = SqlAssembler.buildUpdateByCriteriaSql(criteria, entityClass);
+        SqlProvider sqlProvider = SqlAssembler.buildUpdateByCriteriaSql(criteria, this.entityClass);
         if (CollectionUtils.isEmpty(sqlProvider.getParameters())) {
             throw new TinyJdbcException("update parameters cannot be null");
         }
-        return update(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+        return this.update(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
     @Override
@@ -522,11 +552,126 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
             throw new TinyJdbcException("lambdaCriteria cannot be null");
         }
         this.doUpdateLambdaCriteriaFill(lambdaCriteria);
-        SqlProvider sqlProvider = SqlAssembler.buildUpdateByLambdaCriteriaSql(lambdaCriteria, entityClass);
+        SqlProvider sqlProvider = SqlAssembler.buildUpdateByLambdaCriteriaSql(lambdaCriteria, this.entityClass);
         if (CollectionUtils.isEmpty(sqlProvider.getParameters())) {
             throw new TinyJdbcException("update parameters cannot be null");
         }
-        return update(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+        return this.update(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+    }
+
+    @Override
+    public int updateByIds(Collection<? extends ID> ids, T entity) {
+        if (CollectionUtils.isEmpty(ids)) {
+            throw new TinyJdbcException("updateByIds ids cannot be null or empty");
+        }
+        if (entity == null) {
+            throw new TinyJdbcException("updateByIds entity cannot be null");
+        }
+        List<Object> idList = new ArrayList<>(ids.size());
+        for (ID id : ids) {
+            if (id == null) {
+                throw new TinyJdbcException("updateByIds ids cannot contain null");
+            }
+            idList.add(id);
+        }
+        this.doUpdateFill(entity);
+        SqlProvider sqlProvider = SqlAssembler.buildUpdateByIdsSql(this.entityClass, idList, entity);
+        if (CollectionUtils.isEmpty(sqlProvider.getParameters())) {
+            throw new TinyJdbcException("updateByIds parameters cannot be null");
+        }
+        return this.update(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+    }
+
+    @Override
+    public int[] updateBatch(Collection<T> entities, boolean ignoreNulls) {
+        return this.updateBatch(entities, ignoreNulls, this.getTinyJdbcRuntime().getBatchMode());
+    }
+
+    /**
+     * 批量按主键更新实体，显式指定执行模式。
+     *
+     * <p>返回值语义：</p>
+     * <ul>
+     *   <li>{@link BatchMode#JDBC_BATCH}：使用同一 UPDATE SQL 调用 {@code JdbcTemplate.batchUpdate}，
+     *       返回数组每个元素是对应实体的真实受影响行数；集合内实体在 {@code ignoreNulls} 下生成的
+     *       SET 列必须一致，否则抛异常（可改用 {@link BatchMode#MULTI_VALUE} 逐条执行）；</li>
+     *   <li>{@link BatchMode#MULTI_VALUE}：标准 SQL 没有多值 {@code UPDATE ... VALUES} 形态，
+     *       本模式退化为逐实体执行单条 UPDATE（允许各实体列集不同），返回数组每个元素同样是对应实体的
+     *       真实受影响行数，不享受批量往返优化。</li>
+     * </ul>
+     *
+     * <p>不提供内部事务边界：中途失败时已执行的行不会自动回滚，需要原子性请由业务层加
+     * {@code @Transactional}。返回数组顺序与集合迭代顺序一致，元素为 0 表示该主键未命中
+     * （不抛异常，由调用方根据返回值判断）。</p>
+     *
+     * @param entities    待更新实体集合
+     * @param ignoreNulls 是否忽略 null 字段
+     * @param mode        执行模式，null 时使用运行时默认模式
+     * @return 逐实体真实受影响行数数组
+     */
+    public int[] updateBatch(Collection<T> entities, boolean ignoreNulls, BatchMode mode) {
+        if (CollectionUtils.isEmpty(entities)) {
+            throw new TinyJdbcException("updateBatch entities cannot be null or empty");
+        }
+        List<T> entityList = new ArrayList<>(entities.size());
+        for (T entity : entities) {
+            if (entity == null) {
+                throw new TinyJdbcException("updateBatch entities cannot contain null");
+            }
+            entityList.add(entity);
+        }
+        BatchMode effectiveMode = mode == null ? this.getTinyJdbcRuntime().getBatchMode() : mode;
+        if (effectiveMode == BatchMode.MULTI_VALUE) {
+            return this.doUpdateBatchSequential(entityList, ignoreNulls);
+        }
+        return this.doUpdateBatchJdbc(entityList, ignoreNulls);
+    }
+
+    /**
+     * JDBC 批量按主键更新：逐实体生成 UPDATE SQL，校验集合内 SQL 一致后收集参数，
+     * 交给 {@code JdbcTemplate.batchUpdate} 统一提交。
+     *
+     * <p>要求所有实体在 {@code ignoreNulls} 下生成完全一致的 SQL（SET 列集相同），
+     * 否则抛出异常，可改用 {@link BatchMode#MULTI_VALUE} 逐条执行；返回数组每个元素
+     * 为对应实体的真实受影响行数。若 JDBC URL 未配置 {@code rewriteBatchedStatements=true}，
+     * 底层实际仍是逐条往返。</p>
+     */
+    private int[] doUpdateBatchJdbc(List<T> entities, boolean ignoreNulls) {
+        List<Object[]> batchArgs = new ArrayList<>(entities.size());
+        String sql = null;
+        for (T entity : entities) {
+            this.doUpdateFill(entity);
+            SqlProvider sqlProvider = SqlAssembler.buildUpdateByIdSql(entity, ignoreNulls);
+            if (sql == null) {
+                sql = sqlProvider.getSql();
+            } else if (!sql.equals(sqlProvider.getSql())) {
+                throw new TinyJdbcException("updateBatch requires the same SQL for all entities in JDBC_BATCH mode, first sql: "
+                        + sql + ", current sql: " + sqlProvider.getSql()
+                        + "; unify the non-null fields or use BatchMode.MULTI_VALUE");
+            }
+            batchArgs.add(sqlProvider.getParameters().toArray());
+        }
+        SqlRequest<int[]> request = SqlRequest.batch(sql, batchArgs);
+        return this.doSqlExecute(request,
+                invocation -> this.getJdbcTemplate().batchUpdate(invocation.getSql(), invocation.getBatchArgs()));
+    }
+
+    /**
+     * 逐实体批量按主键更新：每个实体独立生成 UPDATE SQL 并单独执行。
+     *
+     * <p>标准 SQL 没有多值 {@code UPDATE ... VALUES} 形态，故 {@link BatchMode#MULTI_VALUE}
+     * 模式退化为逐条执行，允许各实体的非空列集不同，但不享受批量往返优化；
+     * 返回数组每个元素为对应实体的真实受影响行数。</p>
+     */
+    private int[] doUpdateBatchSequential(List<T> entities, boolean ignoreNulls) {
+        int[] affected = new int[entities.size()];
+        for (int i = 0; i < entities.size(); i++) {
+            T entity = entities.get(i);
+            this.doUpdateFill(entity);
+            SqlProvider sqlProvider = SqlAssembler.buildUpdateByIdSql(entity, ignoreNulls);
+            affected[i] = this.doUpdate(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+        }
+        return affected;
     }
 
     @Override
@@ -538,7 +683,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (CollectionUtils.isEmpty(sqlProvider.getParameters())) {
             throw new TinyJdbcException("delete parameters cannot be null");
         }
-        return delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+        return this.delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
     @Override
@@ -546,11 +691,11 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (criteria == null) {
             throw new TinyJdbcException("delete lambdaCriteria cannot be null");
         }
-        SqlProvider sqlProvider = SqlAssembler.buildDeleteLambdaCriteriaSql(criteria, entityClass);
+        SqlProvider sqlProvider = SqlAssembler.buildDeleteLambdaCriteriaSql(criteria, this.entityClass);
         if (CollectionUtils.isEmpty(sqlProvider.getParameters())) {
             throw new TinyJdbcException("delete parameters cannot be null");
         }
-        return delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+        return this.delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
     @Override
@@ -558,11 +703,11 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (criteria == null) {
             throw new TinyJdbcException("delete criteria cannot be null");
         }
-        SqlProvider sqlProvider = SqlAssembler.buildDeleteCriteriaSql(criteria, entityClass);
+        SqlProvider sqlProvider = SqlAssembler.buildDeleteCriteriaSql(criteria, this.entityClass);
         if (CollectionUtils.isEmpty(sqlProvider.getParameters())) {
             throw new TinyJdbcException("delete parameters cannot be null");
         }
-        return delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+        return this.delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
     @Override
@@ -570,11 +715,11 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         if (id == null) {
             throw new TinyJdbcException("deleteById id cannot be null");
         }
-        SqlProvider sqlProvider = SqlAssembler.buildDeleteByIdSql(id, entityClass);
+        SqlProvider sqlProvider = SqlAssembler.buildDeleteByIdSql(id, this.entityClass);
         if (CollectionUtils.isEmpty(sqlProvider.getParameters())) {
             throw new TinyJdbcException("deleteById parameters cannot be null");
         }
-        return delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+        return this.delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
     }
 
     @Override
@@ -583,11 +728,33 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
             throw new TinyJdbcException("deleteByIds ids cannot be null or empty");
         }
         // Set 等无序集合的迭代顺序与插入顺序不同，生成的参数顺序随之变化（IN 语义不依赖顺序）
-        SqlProvider sqlProvider = SqlAssembler.buildDeleteByIdsSql(entityClass, new ArrayList<Object>(ids));
+        SqlProvider sqlProvider = SqlAssembler.buildDeleteByIdsSql(this.entityClass, new ArrayList<Object>(ids));
         if (CollectionUtils.isEmpty(sqlProvider.getParameters())) {
             throw new TinyJdbcException("deleteById parameters cannot be null");
         }
-        return delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+        return this.delete(sqlProvider.getSql(), sqlProvider.getParameters().toArray());
+    }
+
+    @Override
+    public int deleteBatch(Collection<T> entities) {
+        if (CollectionUtils.isEmpty(entities)) {
+            throw new TinyJdbcException("deleteBatch entities cannot be null or empty");
+        }
+        TableInfo tableInfo = TableParserUtils.getTableInfo(this.entityClass);
+        List<ID> ids = new ArrayList<>(entities.size());
+        for (T entity : entities) {
+            if (entity == null) {
+                throw new TinyJdbcException("deleteBatch entities cannot contain null");
+            }
+            Object id = this.doReadPrimaryKey(tableInfo, entity);
+            if (id == null) {
+                throw new TinyJdbcException("deleteBatch primary key cannot be null for entity " + this.entityClass.getName());
+            }
+            @SuppressWarnings("unchecked")
+            ID typedId = (ID) id;
+            ids.add(typedId);
+        }
+        return this.deleteByIds(ids);
     }
 
     @Override
@@ -597,7 +764,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
 
     @Override
     public void truncate() {
-        SqlProvider sqlProvider = SqlAssembler.buildTruncateSql(entityClass);
+        SqlProvider sqlProvider = SqlAssembler.buildTruncateSql(this.entityClass);
         this.execute(sqlProvider.getSql());
     }
 
@@ -711,7 +878,7 @@ public abstract class AbstractSqlSupport<T, ID extends Serializable> implements 
         Long count = this.doQueryForObject(countProvider.getSql(), Long.class, countProvider.getParameters().toArray());
         List<F> records;
         if (count != null && count > 0L) {
-            PageHandleResult handleResult = getPageHandle().handle(dataProvider.getSql(), page.getPageNum(), page.getPageSize());
+            PageHandleResult handleResult = this.getPageHandle().handle(dataProvider.getSql(), page.getPageNum(), page.getPageSize());
             records = this.doQuery(handleResult.getPageSql(), mapper, ArrayUtils.mergeArrays(dataProvider.getParameters().toArray(), handleResult.getParameters()));
         } else {
             records = new ArrayList<>();
