@@ -483,9 +483,7 @@ public class MysqlRealDbSmokeTest {
         // 软删除：数据库行仍在（deleted=1），查询看不到
         Assert.assertEquals(1, logic.deleteById(dead.getId()));
         Assert.assertEquals("数据库行应保留且 deleted=1", Integer.valueOf(1), deletedOf(dead.getId()));
-        Assert.assertNotNull("逻辑删除应写入 delete_time",
-                jdbc.queryForObject("SELECT delete_time FROM " + LOGIC_TABLE + " WHERE id = ?",
-                        java.sql.Timestamp.class, dead.getId()));
+        Assert.assertNotNull("逻辑删除应写入 delete_time", deleteTimeOf(dead.getId()));
         Assert.assertNull(logic.selectById(dead.getId()));
         Assert.assertEquals(1, logic.select(new QueryCriteria<LogicSmokeUser>().eq("age", 1)).size());
 
@@ -511,6 +509,50 @@ public class MysqlRealDbSmokeTest {
             Assert.assertTrue(expected.getMessage().contains("can not null or empty"));
         }
         Assert.assertEquals("未命中的行不应被标记删除", Integer.valueOf(0), deletedOf(alive.getId()));
+
+        // 其余 4 条删除路径在真实 MySQL 上同样必须写入 delete_time
+        LogicSmokeUser idsA = newLogicSmokeUser("logic-ids-a", 2);
+        LogicSmokeUser idsB = newLogicSmokeUser("logic-ids-b", 2);
+        LogicSmokeUser entityUser = newLogicSmokeUser("logic-entity", 2);
+        LogicSmokeUser criteriaUser = newLogicSmokeUser("logic-criteria", 2);
+        LogicSmokeUser lambdaUser = newLogicSmokeUser("logic-lambda", 2);
+        logic.insert(idsA);
+        logic.insert(idsB);
+        logic.insert(entityUser);
+        logic.insert(criteriaUser);
+        logic.insert(lambdaUser);
+
+        Assert.assertEquals(2, logic.deleteByIds(Arrays.asList(idsA.getId(), idsB.getId())));
+        Assert.assertEquals("deleteByIds 应写入 delete_time", Integer.valueOf(1), deletedOf(idsA.getId()));
+        Assert.assertNotNull("deleteByIds 应写入 delete_time", deleteTimeOf(idsA.getId()));
+        Assert.assertNotNull("deleteByIds 应写入 delete_time", deleteTimeOf(idsB.getId()));
+
+        LogicSmokeUser entityToDelete = new LogicSmokeUser();
+        entityToDelete.setId(entityUser.getId());
+        Assert.assertEquals(1, logic.delete(entityToDelete));
+        Assert.assertEquals("delete(entity) 应写入 delete_time", Integer.valueOf(1), deletedOf(entityUser.getId()));
+        Assert.assertNotNull("delete(entity) 应写入 delete_time", deleteTimeOf(entityUser.getId()));
+
+        Assert.assertEquals(1, logic.delete(new UpdateCriteria<LogicSmokeUser>().eq("id", criteriaUser.getId())));
+        Assert.assertEquals("delete(criteria) 应写入 delete_time", Integer.valueOf(1), deletedOf(criteriaUser.getId()));
+        Assert.assertNotNull("delete(criteria) 应写入 delete_time", deleteTimeOf(criteriaUser.getId()));
+
+        Assert.assertEquals(1, logic.delete(new LambdaUpdateCriteria<LogicSmokeUser>()
+                .eq(LogicSmokeUser::getId, lambdaUser.getId())));
+        Assert.assertEquals("delete(lambda) 应写入 delete_time", Integer.valueOf(1), deletedOf(lambdaUser.getId()));
+        Assert.assertNotNull("delete(lambda) 应写入 delete_time", deleteTimeOf(lambdaUser.getId()));
+    }
+
+    private static LogicSmokeUser newLogicSmokeUser(String name, int age) {
+        LogicSmokeUser u = new LogicSmokeUser();
+        u.setName(name);
+        u.setAge(age);
+        return u;
+    }
+
+    private static java.sql.Timestamp deleteTimeOf(Long id) {
+        return jdbc.queryForObject("SELECT delete_time FROM " + LOGIC_TABLE + " WHERE id = ?",
+                java.sql.Timestamp.class, id);
     }
 
     private static Integer deletedOf(Long id) {

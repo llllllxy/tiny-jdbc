@@ -301,8 +301,9 @@ public class CrudSqlMatrixVerifyMain {
             () -> SqlAssembler.buildUpdateByCriteriaSql(new UpdateCriteria<LogicUser>().set("status",0), LogicUser.class), "can not null or empty");
         emitThrow(44, "logic-guard", "空 LambdaUpdateCriteria 调 update 拒绝",
             () -> SqlAssembler.buildUpdateByLambdaCriteriaSql(new LambdaUpdateCriteria<LogicUser>().set(LogicUser::getStatus,0), LogicUser.class), "can not null or empty");
-        emitThrow(45, "logic-guard", "空条件构造器调 delete 仍拒绝（不能被 deleted=? 绕过）",
-            () -> SqlAssembler.buildDeleteCriteriaSql(new UpdateCriteria<LogicUser>(), LogicUser.class), "can not null or empty");
+        LogicUser onlyIdAndDeleted = logic(1L, null, null, null, 1);
+        emitThrow(45, "logic-guard", "updateById 仅主键+逻辑删除列时无列可改被拒",
+            () -> SqlAssembler.buildUpdateByIdSql(onlyIdAndDeleted, true), "updateColumns can not null");
         QueryCriteria<LogicUser> reuse = new QueryCriteria<LogicUser>().eq("status",1);
         SqlProvider c1 = SqlAssembler.buildSelectCountCriteriaSql(reuse, LogicUser.class);
         emit(46, "logic-idempotent", "Criteria 复用：count",

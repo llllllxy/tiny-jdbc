@@ -14,13 +14,13 @@ import org.tinycloud.jdbc.page.Page;
 import org.tinycloud.jdbc.sql.SQL;
 import org.tinycloud.jdbc.support.BatchMode;
 
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -347,6 +347,7 @@ class ExampleLogicDeleteTest {
     void deleteWritesLogicDeleteTime() {
         LogicDeleteUser alive = this.insert("ld-time-alive-" + System.nanoTime(), 1);
         LogicDeleteUser dead = this.insert("ld-time-dead-" + System.nanoTime(), 1);
+        LogicDeleteUser byEntity = this.insert("ld-time-entity-" + System.nanoTime(), 1);
         try {
             assertNull(this.rawDeleteTime(alive.getId()), "插入时 delete_time 应为空");
 
@@ -356,12 +357,19 @@ class ExampleLogicDeleteTest {
             assertNotNull(this.rawDeleteTime(dead.getId()), "逻辑删除应写入删除时间");
             assertNull(this.rawDeleteTime(alive.getId()), "未删除行的 delete_time 不应被写");
 
+            // delete(entity)：同样写入删除时间
+            LogicDeleteUser entity = new LogicDeleteUser();
+            entity.setId(byEntity.getId());
+            assertEquals(1, this.dao.delete(entity));
+            assertEquals(1, this.rawDeleted(byEntity.getId()));
+            assertNotNull(this.rawDeleteTime(byEntity.getId()), "实体删除也应写入删除时间");
+
             // delete(criteria)：同样写入删除时间
             assertEquals(1, this.dao.delete(new UpdateCriteria<LogicDeleteUser>().eq("id", alive.getId())));
             assertEquals(1, this.rawDeleted(alive.getId()));
             assertNotNull(this.rawDeleteTime(alive.getId()), "条件删除也应写入删除时间");
         } finally {
-            this.cleanup(alive.getId(), dead.getId());
+            this.cleanup(alive.getId(), dead.getId(), byEntity.getId());
         }
     }
 
@@ -404,18 +412,24 @@ class ExampleLogicDeleteTest {
         LogicDeleteUser a = this.insert(prefix + "-a", 1);
         LogicDeleteUser b = this.insert(prefix + "-b", 1);
         LogicDeleteUser c = this.insert(prefix + "-c", 2);
+        LogicDeleteUser d = this.insert(prefix + "-d", 2);
+        LogicDeleteUser e = this.insert(prefix + "-e", 3);
         try {
             assertEquals(1, this.dao.deleteById(b.getId()));
+            assertEquals(1, this.dao.deleteById(e.getId()));
+            // 只选分组列并 ORDER BY 分组列，保证在 ONLY_FULL_GROUP_BY 下也是合法 SQL；
+            // 已删除的 status=3 行若漏过滤会多出一组，HAVING status > 1 也会把它放出来
             List<LogicDeleteUser> rows = this.dao.select(SQL.table(LogicDeleteUser.class)
-                    .logicDelete().select()
+                    .logicDelete().select("status")
                     .where(w -> w.like("user_name", prefix).or().eq("status", 2))
                     .groupBy("status")
-                    .orderBy("id")
+                    .having(h -> h.gt("status", 1))
+                    .orderBy("status")
                     .limit(2));
-            assertEquals(2, rows.size());
-            assertTrue(rows.stream().noneMatch(x -> x.getId().equals(b.getId())));
+            assertEquals(1, rows.size());
+            assertEquals(Integer.valueOf(2), rows.get(0).getStatus());
         } finally {
-            this.cleanup(a.getId(), b.getId(), c.getId());
+            this.cleanup(a.getId(), b.getId(), c.getId(), d.getId(), e.getId());
         }
     }
 
