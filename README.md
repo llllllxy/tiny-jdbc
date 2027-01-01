@@ -44,7 +44,7 @@
 <dependency>
   <groupId>top.lxyccc</groupId>
   <artifactId>tiny-jdbc-boot-starter</artifactId>
-  <version>2.0.4</version>
+  <version>2.1.0</version>
 </dependency>
 ```
 
@@ -977,7 +977,7 @@ public class StatInterceptor implements SqlInterceptor {
 <dependency>
     <groupId>top.lxyccc</groupId>
     <artifactId>tiny-jdbc-codegen</artifactId>
-    <version>2.0.2</version>
+    <version>2.1.0</version>
 </dependency>
 ```
 
