@@ -2,11 +2,13 @@
 
 本文件依据 Git 标签、版本发布提交及对应代码差异整理。每个版本均给出可回溯的发布锚点；标记为“升级必读”的版本包含已确认的 API 或包路径迁移。
 
-## 2.1.1（未发布）
+## 2.2.0
 
-> 升级路径：2.1.0 → 2.1.1 ｜ 主题：批量更新 / 批量删除增强
+> 升级路径：2.1.0 → 2.2.0 ｜ 主题：批量更新 / 批量删除增强 + Boot 3 / Boot 4 starter 分线 + 测试统一 JUnit 5
 
-> 说明：乐观锁（`@Version`）曾在本版本开发过程中实现，经评估设计成熟度不足且实际场景较少，已撤回（代码、测试与文档均已移除），不在 2.1.1 交付范围。
+> 说明：乐观锁（`@Version`）曾在本版本开发过程中实现，经评估设计成熟度不足且实际场景较少，已撤回（代码、测试与文档均已移除），不在 2.2.0 交付范围。
+
+> 版本号说明：本批变更原计划以 `2.1.1` 交付，因新增两条 starter 产品线（Boot 3 / Boot 4）与构建基线调整，改为 `2.2.0` 发布；`2.1.1` 未单独发布。本版本**不含破坏性变更**。
 
 ### 类型概览
 
@@ -14,7 +16,8 @@
 |------|------|
 | 新增特性 | `updateByIds` / `updateBatch` / `deleteBatch` 批量更新与批量删除 API；新增 `tiny-jdbc-boot3-starter`（Spring Boot 3.x / Java 17）与 `tiny-jdbc-boot4-starter`（Spring Boot 4.x / Java 17）starter 模块 |
 | 兼容性 | ✅ 完全兼容，仅新增接口方法、`SqlAssembler.buildUpdateByIdsSql` 与两个新 starter 模块，不修改已有公共方法签名与语义 |
-| 测试 | 新增 `BatchUpdateDeleteVerifyMain`（7 项）、`ExampleBatchUpdateDeleteTest`（4 项 H2）、`ExampleMysqlModeBatchSmokeTest`（2 项 H2 MySQL 模式）；`MysqlRealDbSmokeTest` 新增 `test22`（21→22 项）；新增 `TinyJdbcBoot3AutoConfigurationTest` / `TinyJdbcBoot4AutoConfigurationTest`（各 6 项，分别运行于 Boot 3.5.x / 4.1.x 真依赖下）；新增 `Example3FeatureMatrixTest` / `Example4FeatureMatrixTest`（各 8 项）与 `Example3StartupTest` / `Example4StartupTest`（各 1 项） |
+| 构建 | 新增 `jdk17-plus` profile（JDK 17+ 构建时纳入 4 个 Java 17 模块，JDK 8 构建自动跳过）；JDK 17+ 构建启用 `release=8` 防止 API 泄漏；根 pom 移除 slf4j / junit / freemarker 冗余锁定改由 BOM 管理，p6spy 版本下沉至 core |
+| 测试 | 全仓库统一 JUnit 5（Jupiter）；新增 `BatchUpdateDeleteVerifyMain`（7 项）、`ExampleBatchUpdateDeleteTest`（4 项 H2）、`ExampleMysqlModeBatchSmokeTest`（2 项 H2 MySQL 模式）；`MysqlRealDbSmokeTest` 新增 `test22`（21→22 项）；新增 `TinyJdbcBoot3AutoConfigurationTest` / `TinyJdbcBoot4AutoConfigurationTest`（各 6 项，分别运行于 Boot 3.5.x / 4.1.x 真依赖下）；新增 `Example3FeatureMatrixTest` / `Example4FeatureMatrixTest`（各 8 项）与 `Example3StartupTest` / `Example4StartupTest`（各 1 项） |
 
 ### 新增特性
 

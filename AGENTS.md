@@ -31,7 +31,7 @@
 - **断言参数顺序（高发错误区）**：Jupiter 的 message 在**最后一个**参数——`assertEquals(expected, actual, message)`、`assertTrue(condition, message)`、`assertNotNull(object, message)`，与 JUnit 4 的 message 在首位相反；`Assumptions.assumeTrue(condition, message)` 同理。
 - **生命周期注解**：`@BeforeEach` / `@AfterEach`（实例方法）、`@BeforeAll` / `@AfterAll`（必须 static）；跳过用 `@Disabled`，条件跳过用 `Assumptions`。注意 `@BeforeAll` 中的 `Assumptions` 失败会使整个测试类 aborted（surefire 显示 `Tests run: 0`），与 JUnit 4 记 1 个 skip 的口径不同。
 - **不新增第三方依赖**：先确认项目已有工具类能否满足（`util` 包下有大量自研工具）。
-- 2.0.x 版本内**不得破坏公共 API**：不改已有方法签名与语义，不删除已发布的公开类型；确需破坏性变更时，必须先与维护者确认并写入 `CHANGELOG.md` 的「破坏性变更」。
+- 2.x 版本内（2.0.x / 2.1.x / 2.2.x）**不得破坏公共 API**：不改已有方法签名与语义，不删除已发布的公开类型；确需破坏性变更时，必须先与维护者确认并写入 `CHANGELOG.md` 的「破坏性变更」，破坏性变更只允许出现在 `3.0.0`。
 
 ## 四、关键类定位
 

@@ -1,18 +1,18 @@
 # tiny-jdbc 版本演进规划
 
-> 基线版本：`2.1.0`（当前 `master`）。本文件是后续版本的执行清单，按版本逐项推进，每完成一项勾选一项并同步 `CHANGELOG.md`。
+> 基线版本：`2.2.0`（当前 `master`）。本文件是后续版本的执行清单，按版本逐项推进，每完成一项勾选一项并同步 `CHANGELOG.md`。
 >
 > 版本红线见 `AGENTS.md`：core / boot-starter / codegen / example 保持 **Java 8 + Spring Framework 5.3.x / Spring Boot 2.7.x**，不破坏已有公共 API；
-> `tiny-jdbc-boot3-starter` / `tiny-jdbc-boot4-starter` 为 Java 17 模块（需 JDK 17+ 构建，见父 pom `jdk17-plus` profile），破坏性变更只允许出现在 `2.2.0`。
+> `tiny-jdbc-boot3-starter` / `tiny-jdbc-boot4-starter` 为 Java 17 模块（需 JDK 17+ 构建，见父 pom `jdk17-plus` profile），破坏性变更只允许出现在 `3.0.0`。
 
 ## 总览
 
 | 版本 | 主题 | 公共 API 兼容性 | 技术基线 | 核心产出 |
 |---|---|---|---|---|
 | **2.0.5**（未单独发布，变更已并入 2.1.0） | 测试与验证补强 + 现有功能优化 | ✅ 完全兼容 | Java 8 / Boot 2.7 | starter 自动配置测试、codegen 配置测试、`SQL.toSqlProvider()` 无状态单次渲染、空目录清理 |
-| **2.1.0**（已发布：逻辑删除） | 逻辑删除 + 乐观锁 + 批量更新/删除增强 | ✅ 兼容新增（注解与新 API） | Java 8 / Boot 2.7 | `@LogicDelete`（已发布）、`updateByIds` / `updateBatch` / `deleteBatch`（已随 2.1.1 实现）、`@Version`（已撤回暂缓） |
-| **2.1.1**（未发布） | 批量更新 / 批量删除增强 + Boot 3 / Boot 4 starter 分线（乐观锁已撤回） | ✅ 兼容新增（新 API 与新模块） | Java 8 / Boot 2.7（boot3/boot4 模块为 Java 17 / Boot 3.5 / 4.1） | `updateByIds` / `updateBatch` / `deleteBatch`、`tiny-jdbc-boot3-starter`、`tiny-jdbc-boot4-starter` |
-| **2.2.0** | 触发条件驱动（暂缓） | ❌ 破坏性（主版本） | 待定 | 统一 `batchInsert` 返回值语义、遗留清理；全量基线升级仅在触发条件满足时启动 |
+| **2.1.0**（已发布：逻辑删除） | 逻辑删除 + 乐观锁 + 批量更新/删除增强 | ✅ 兼容新增（注解与新 API） | Java 8 / Boot 2.7 | `@LogicDelete`（已发布）、`updateByIds` / `updateBatch` / `deleteBatch`（已随 2.2.0 实现）、`@Version`（已撤回暂缓） |
+| **2.2.0**（已发布） | 批量更新 / 批量删除增强 + Boot 3 / Boot 4 starter 分线 + 测试统一 JUnit 5（乐观锁已撤回） | ✅ 兼容新增（新 API 与新模块，无破坏性变更） | Java 8 / Boot 2.7（boot3/boot4 模块为 Java 17 / Boot 3.5 / 4.1） | `updateByIds` / `updateBatch` / `deleteBatch`、`tiny-jdbc-boot3-starter`、`tiny-jdbc-boot4-starter`、`tiny-jdbc-example3` / `example4`、JUnit 5 迁移 |
+| **3.0.0** | 触发条件驱动（暂缓） | ❌ 破坏性（主版本） | 待定 | 统一 `batchInsert` 返回值语义、遗留清理；全量基线升级仅在触发条件满足时启动 |
 
 ---
 
@@ -24,7 +24,7 @@
 
 - [x] **starter 自动配置测试（当前 2 main / 0 test，最高优先）**
   - 涉及：`tiny-jdbc-boot-starter/pom.xml`（新增 `spring-boot-test`、`spring-test`、`junit` 的 `test` scope 依赖，版本由 `spring-boot-dependencies` BOM 管理，不引入 JUnit 5）、新增 `tiny-jdbc-boot-starter/src/test/java/org/tinycloud/jdbc/TinyJdbcAutoConfigurationTest.java`
-    - 后续变更：2.1.1 已将全仓库测试统一迁移至 JUnit 5（Jupiter），此处的 JUnit 4 约定为当时事实，现已失效
+    - 后续变更：2.2.0 已将全仓库测试统一迁移至 JUnit 5（Jupiter），此处的 JUnit 4 约定为当时事实，现已失效
   - 用 `ApplicationContextRunner` 覆盖：
     - 默认装配：`TinyJdbcRuntime` / `IPageHandle` / `JdbcTemplateHelper` / `StatInterceptor`（受 `sql-stat-enabled` 控制）
     - 用户自定义 `TinyJdbcRuntime`、`SqlInterceptor`、`MetaObjectHandler`、`IdGeneratorInterface`、`SnowflakeConfigInterface` 时 `@ConditionalOnMissingBean` 生效、不叠加
@@ -79,7 +79,7 @@
 
 **目标**：补齐业务 ORM 最常用的三项能力，全部通过**新增注解/配置/API** 实现，不修改 2.0.x 已有方法签名。
 
-> `2.1.0` 已发布逻辑删除部分；2.1.3 批量更新/删除增强已实现，计划随 `2.1.1`（未发布）交付；
+> `2.1.0` 已发布逻辑删除部分；2.1.3 批量更新/删除增强已实现，已随 `2.2.0` 交付；
 > 2.1.2 乐观锁经评估设计成熟度不足且场景较少，已撤回暂缓（代码/测试/文档均已移除）。
 
 ### 2.1.1 逻辑删除
@@ -139,7 +139,7 @@
 
 ### 2.1.4 文档与版本收尾
 
-- [x] `CHANGELOG.md` 新增 `2.1.1（未发布）` 章节，区分「新增特性 / 用法边界 / 已知限制」
+- [x] `CHANGELOG.md` 新增 `2.2.0` 章节（原计划 `2.1.1`，因新增两条 starter 产品线改为 `2.2.0`），区分「新增特性 / 用法边界 / 已知限制」
 - [x] `README.md`、`SQL.md` 同步新增注解、配置项与 API 说明
 - [x] `tiny-jdbc-example` 为 2.1.1 逻辑删除与 2.1.3 批量更新/删除补可运行示例与断言（乐观锁已撤回，不在此列）
 
@@ -151,13 +151,13 @@
 
 ---
 
-## 三、2.2.0：触发条件驱动（暂缓）
+## 三、3.0.0：触发条件驱动（暂缓）
 
 > 2027-01-01 评估调整：原「Spring Boot 3 / Java 17 基线升级」的前提已不成立——
 > ① 代码库对 `javax.*` 的依赖仅有 JDK 自带的 `javax.sql.DataSource`，不在 jakarta 迁移范围内，迁移工作量趋近于零；
 > ② 现有 `tiny-jdbc-boot-starter`（spring.factories + imports 双注册 + Spring 5→6→7 核心 API 稳定）在 Boot 3 / Java 17+ 项目中可直接使用；
-> ③ Boot 3 / Boot 4 的分线需求已由 2.1.1 交付的 `tiny-jdbc-boot3-starter` / `tiny-jdbc-boot4-starter` 承接。
-> 因此 2.2.0 不再是"基线升级"版本，改为触发条件驱动的暂缓项，集中处理与基线无关的设计债与清理。
+> ③ Boot 3 / Boot 4 的分线需求已由 2.2.0 交付的 `tiny-jdbc-boot3-starter` / `tiny-jdbc-boot4-starter` 承接。
+> 因此破坏性版本（原编号 2.2.0，因 2.2.0 已用于兼容新增而顺延为 3.0.0）不再是"基线升级"版本，改为触发条件驱动的暂缓项，集中处理与基线无关的设计债与清理。
 
 ### 触发条件（满足其一再启动完整基线升级）
 
@@ -165,7 +165,7 @@
 - 需要使用 Spring 6/7 独有能力实现功能；
 - Java 8 生态萎缩到不值得保留维护线。
 
-### 3.1 已随 2.1.1 交付（本节保留记录）
+### 3.1 已随 2.2.0 交付（本节保留记录）
 
 - [x] **`tiny-jdbc-boot3-starter`**：Spring Boot 3.5.x 编译验证，`release 17`，自带 `ApplicationContextRunner` 装配测试（6 项）
 - [x] **`tiny-jdbc-boot4-starter`**：Spring Boot 4.1.x 编译验证，`release 17`，v4 自动配置以 `afterName` 字符串声明顺序
