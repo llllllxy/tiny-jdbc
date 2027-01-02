@@ -41,6 +41,8 @@
         <dependency>
             <groupId>p6spy</groupId>
             <artifactId>p6spy</artifactId>
+            <!-- provided：仅编译期支持 SQL 统计（P6SpyLogger），不传递给使用者；全仓库唯一声明点，版本在此维护 -->
+            <version>3.9.1</version>
             <scope>provided</scope>
         </dependency>
         <dependency>

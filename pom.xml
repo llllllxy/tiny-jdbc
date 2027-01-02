@@ -16,6 +16,33 @@
         <module>tiny-jdbc-example</module>
     </modules>
 
+    <profiles>
+        <!--
+            JDK 17+ 构建时才纳入 Boot 3 / Boot 4 starter 模块（二者需以 release 17 编译并依赖 Boot 3.x / 4.x BOM）。
+            JDK 8 日常构建自动跳过，保持 Java 8 基线不受影响；
+            发布时请使用 JDK 17+ 执行 mvn deploy，两个新 starter 会与既有模块同版本号一起发布。
+        -->
+        <profile>
+            <id>jdk17-plus</id>
+            <activation>
+                <jdk>[17,)</jdk>
+            </activation>
+            <properties>
+                <!-- JDK 17+ 构建时启用 release=8：按 JDK 8 API 签名表校验，
+                     防止 9+ 的 JDK API 泄漏进 Java 8 字节码（泄漏只会在 JDK 8 用户运行时才暴露）。
+                     JDK 8 自身无 release 选项，故仅在 JDK 17+ 构建时启用；
+                     Java 17 模块（boot3/boot4/example3/example4）以模块级属性覆盖为 17 -->
+                <maven.compiler.release>8</maven.compiler.release>
+            </properties>
+            <modules>
+                <module>tiny-jdbc-boot3-starter</module>
+                <module>tiny-jdbc-boot4-starter</module>
+                <module>tiny-jdbc-example3</module>
+                <module>tiny-jdbc-example4</module>
+            </modules>
+        </profile>
+    </profiles>
+
     <name>tiny-jdbc</name>
     <url>https://github.com/llllllxy/tiny-jdbc-boot-starter</url>
     <description>A simple and easy-to-use ORM framework</description>
@@ -55,10 +82,6 @@
         <!--依赖版本-->
         <springboot.version>2.7.18</springboot.version>
         <springframework.version>5.3.29</springframework.version>
-        <p6spy.version>3.9.1</p6spy.version>
-        <slf4j.version>1.7.36</slf4j.version>
-        <freemarker.version>2.3.31</freemarker.version>
-        <junit.version>4.13.2</junit.version>
     </properties>
 
     <dependencyManagement>
@@ -79,26 +102,10 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
-            <dependency>
-                <groupId>org.slf4j</groupId>
-                <artifactId>slf4j-api</artifactId>
-                <version>${slf4j.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>p6spy</groupId>
-                <artifactId>p6spy</artifactId>
-                <version>${p6spy.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.freemarker</groupId>
-                <artifactId>freemarker</artifactId>
-                <version>${freemarker.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>junit</groupId>
-                <artifactId>junit</artifactId>
-                <version>${junit.version}</version>
-            </dependency>
+            <!-- slf4j-api 版本由 Boot BOM 管理（Boot 2 线 1.7.36，Java 17 模块的 Boot 3/4 线各自 BOM 管理 2.0.x），
+                 此处不得显式锁定，否则会压过子模块的 Boot 3/4 BOM 导致 Logback 无法启动。
+                 junit / freemarker 同理由 Boot BOM 管理（三线 BOM 均管理 junit 4.13.2；freemarker 随 Boot 2 线 BOM 2.3.32）；
+                 p6spy 为 core 内 provided 可选依赖，Boot 各线 BOM 均不管理，版本维护在 tiny-jdbc-core/pom.xml -->
             <dependency>
                 <groupId>top.lxyccc</groupId>
                 <artifactId>tiny-jdbc-core</artifactId>
@@ -231,7 +238,7 @@
             <plugin>
                 <groupId>org.sonatype.central</groupId>
                 <artifactId>central-publishing-maven-plugin</artifactId>
-                <version>0.8.0</version>
+                <version>0.12.0</version>
                 <extensions>true</extensions>
                 <configuration>
                     <publishingServerId>central</publishingServerId>

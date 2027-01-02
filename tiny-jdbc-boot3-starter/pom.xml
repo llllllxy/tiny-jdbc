@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <artifactId>tiny-jdbc-parent</artifactId>
+        <groupId>top.lxyccc</groupId>
+        <version>${revision}</version>
+    </parent>
+
+    <name>tiny-jdbc-boot3-starter</name>
+    <artifactId>tiny-jdbc-boot3-starter</artifactId>
+    <description>TinyJDBC Spring Boot 3.x starter (requires Java 17+)</description>
+
+    <properties>
+        <!-- Boot 3.x 要求 Java 17+，本模块以 release 17 编译（需 JDK 17+ 构建，JDK 8 环境由父 pom profile 自动跳过本模块） -->
+        <maven.compiler.release>17</maven.compiler.release>
+        <spring-boot3.version>3.5.16</spring-boot3.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Boot 3.x 依赖版本：消费方应用的 Boot 3 BOM 仍会覆盖传递版本，此处声明仅表达本模块的编译基线 -->
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot3.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-configuration-processor</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>top.lxyccc</groupId>
+            <artifactId>tiny-jdbc-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>
