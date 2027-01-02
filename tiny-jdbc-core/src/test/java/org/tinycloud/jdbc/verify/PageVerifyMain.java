@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.exception.TinyJdbcException;
 import org.tinycloud.jdbc.page.DB2PageHandleImpl;
 import org.tinycloud.jdbc.page.GBase8sPageHandleImpl;
@@ -17,12 +17,12 @@ import org.tinycloud.jdbc.util.DbType;
 
 import java.util.ArrayList;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * 分页模块的测试：DB2 方言正确性、未知数据库类型显式报错。
@@ -86,7 +86,7 @@ public class PageVerifyMain {
             PageHandleFactory.createPageHandleByDbType(type);
             fail("Expected TinyJdbcException for " + type.getName());
         } catch (TinyJdbcException e) {
-            assertTrue("message should mention not supported: " + e.getMessage(), e.getMessage().contains("not supported"));
+            assertTrue(e.getMessage().contains("not supported"), "message should mention not supported: " + e.getMessage());
         }
     }
 

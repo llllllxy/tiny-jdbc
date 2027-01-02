@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -20,9 +20,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * {@code selectByIds} / {@code deleteByIds} 的集合入参测试。
@@ -204,7 +204,7 @@ public class ByIdsCollectionVerifyMain {
 
             String sql = t.getSql();
             int placeholders = sql.length() - sql.replace("?", "").length();
-            assertEquals("placeholder count should match collection size " + size, size, placeholders);
+            assertEquals(size, placeholders, "placeholder count should match collection size " + size);
             assertEquals(size, t.getArgs().length);
         }
     }

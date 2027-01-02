@@ -1,8 +1,8 @@
 package org.tinycloud.jdbc.codegen;
 
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.annotation.IdType;
 import org.tinycloud.jdbc.codegen.config.CodegenConfig;
 import org.tinycloud.jdbc.codegen.config.DataSourceConfig;
@@ -20,8 +20,8 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * <p>
@@ -33,12 +33,12 @@ public class CodeGeneratorTest {
 
     private Path tempDir;
 
-    @Before
+    @BeforeEach
     public void setUp() throws Exception {
         tempDir = Files.createTempDirectory("codegen-test");
     }
 
-    @After
+    @AfterEach
     public void tearDown() {
         deleteRecursively(tempDir.toFile());
     }
@@ -138,7 +138,7 @@ public class CodeGeneratorTest {
 
     private String readFile(String relativePath) throws Exception {
         File file = new File(tempDir.toFile(), relativePath);
-        assertTrue("生成文件缺失: " + relativePath, file.exists());
+        assertTrue(file.exists(), "生成文件缺失: " + relativePath);
         return new String(Files.readAllBytes(file.toPath()), "UTF-8");
     }
 
@@ -151,9 +151,9 @@ public class CodeGeneratorTest {
         Path entityPath = tempDir.resolve("com/example/entity/TestTable.java");
         byte[] bytes = Files.readAllBytes(entityPath);
         String source = new String(bytes, StandardCharsets.UTF_8);
-        assertTrue("UTF-8 解码后应保留中文表注释", source.contains("测试表"));
-        assertTrue("UTF-8 解码后应保留中文列注释", source.contains("主键"));
-        assertTrue("生成内容必须是 UTF-8 编码", contains(bytes, "测试表".getBytes(StandardCharsets.UTF_8)));
+        assertTrue(source.contains("测试表"), "UTF-8 解码后应保留中文表注释");
+        assertTrue(source.contains("主键"), "UTF-8 解码后应保留中文列注释");
+        assertTrue(contains(bytes, "测试表".getBytes(StandardCharsets.UTF_8)), "生成内容必须是 UTF-8 编码");
     }
 
     private boolean contains(byte[] source, byte[] target) {
@@ -175,16 +175,16 @@ public class CodeGeneratorTest {
         invokeGenerate(generator, buildTable(true), true, true);
 
         String entity = readFile("com/example/entity/TestTable.java");
-        assertTrue("应包含自增主键注解", entity.contains("@Id(idType = IdType.AUTO_INCREMENT)"));
+        assertTrue(entity.contains("@Id(idType = IdType.AUTO_INCREMENT)"), "应包含自增主键注解");
 
         // 类型映射：BIGINT -> Long，DATE -> LocalDate（带 import）
-        assertTrue("BIGINT 应映射为 Long", entity.contains("private Long id;"));
-        assertTrue("date 列应导入 java.time.LocalDate", entity.contains("import java.time.LocalDate;"));
-        assertTrue("DATE 应映射为 LocalDate", entity.contains("private LocalDate createTime;"));
+        assertTrue(entity.contains("private Long id;"), "BIGINT 应映射为 Long");
+        assertTrue(entity.contains("import java.time.LocalDate;"), "date 列应导入 java.time.LocalDate");
+        assertTrue(entity.contains("private LocalDate createTime;"), "DATE 应映射为 LocalDate");
 
         // DAO 主键泛型应使用简单类型 Long
         String dao = readFile("com/example/dao/TestTableDao.java");
-        assertTrue("DAO 主键泛型应为 Long", dao.contains("extends BaseDao<TestTable, Long>"));
+        assertTrue(dao.contains("extends BaseDao<TestTable, Long>"), "DAO 主键泛型应为 Long");
     }
 
     @Test
@@ -195,8 +195,8 @@ public class CodeGeneratorTest {
         invokeGenerate(generator, table, false, true);
 
         String dao = readFile("com/example/dao/TestTableDao.java");
-        assertTrue("DAO 应导入主键类型 LocalDate", dao.contains("import java.time.LocalDate;"));
-        assertTrue("DAO 主键泛型应为 LocalDate", dao.contains("extends BaseDao<TestTable, LocalDate>"));
+        assertTrue(dao.contains("import java.time.LocalDate;"), "DAO 应导入主键类型 LocalDate");
+        assertTrue(dao.contains("extends BaseDao<TestTable, LocalDate>"), "DAO 主键泛型应为 LocalDate");
     }
 
     @Test
@@ -205,10 +205,10 @@ public class CodeGeneratorTest {
         invokeGenerate(generator, buildTable(true), true, false);
 
         String entity = readFile("com/example/entity/TestTable.java");
-        assertFalse("关闭 Lombok 时不应输出 @Data", entity.contains("@Data"));
-        assertTrue("应生成 getter", entity.contains("public Long getId()"));
-        assertTrue("应生成 setter", entity.contains("public void setId(Long id)"));
-        assertTrue("应生成日期字段 getter", entity.contains("public LocalDate getCreateTime()"));
+        assertFalse(entity.contains("@Data"), "关闭 Lombok 时不应输出 @Data");
+        assertTrue(entity.contains("public Long getId()"), "应生成 getter");
+        assertTrue(entity.contains("public void setId(Long id)"), "应生成 setter");
+        assertTrue(entity.contains("public LocalDate getCreateTime()"), "应生成日期字段 getter");
     }
 
     // ===== 默认 IdType（未设置）：非自增主键 -> INPUT =====
@@ -218,7 +218,7 @@ public class CodeGeneratorTest {
         invokeGenerate(generator, buildTable(false), true, false);
 
         String entity = readFile("com/example/entity/TestTable.java");
-        assertTrue("非自增主键应生成 INPUT", entity.contains("@Id(idType = IdType.INPUT)"));
+        assertTrue(entity.contains("@Id(idType = IdType.INPUT)"), "非自增主键应生成 INPUT");
     }
 
     // ===== 显式 IdType：固定使用用户配置 =====
@@ -228,8 +228,8 @@ public class CodeGeneratorTest {
         invokeGenerate(generator, buildTable(true), true, false);
 
         String entity = readFile("com/example/entity/TestTable.java");
-        assertTrue("应使用显式配置的 ASSIGN_ID", entity.contains("@Id(idType = IdType.ASSIGN_ID)"));
-        assertFalse("显式配置后不应再自动推断为 AUTO_INCREMENT", entity.contains("AUTO_INCREMENT"));
+        assertTrue(entity.contains("@Id(idType = IdType.ASSIGN_ID)"), "应使用显式配置的 ASSIGN_ID");
+        assertFalse(entity.contains("AUTO_INCREMENT"), "显式配置后不应再自动推断为 AUTO_INCREMENT");
     }
 
     // ===== 类注释：空表注释时 @author/@date 仍必须输出 =====
@@ -242,10 +242,10 @@ public class CodeGeneratorTest {
         invokeGenerate(generator, table, true, false);
 
         String entity = readFile("com/example/entity/TestTable.java");
-        assertTrue("空表注释时也应输出 @author", entity.contains("@author tester"));
-        assertTrue("空表注释时也应输出 @date", entity.contains("@date"));
-        assertTrue("空表注释时应保留类注释块", entity.contains("/**") && entity.contains("*/"));
-        assertFalse("空表注释时不应出现表注释文本", entity.contains("测试表"));
+        assertTrue(entity.contains("@author tester"), "空表注释时也应输出 @author");
+        assertTrue(entity.contains("@date"), "空表注释时也应输出 @date");
+        assertTrue(entity.contains("/**") && entity.contains("*/"), "空表注释时应保留类注释块");
+        assertFalse(entity.contains("测试表"), "空表注释时不应出现表注释文本");
     }
 
     // ===== 表过滤：excludeTables 优先于 includeTables =====
@@ -273,8 +273,8 @@ public class CodeGeneratorTest {
         @SuppressWarnings("unchecked")
         List<TableMeta> result = (List<TableMeta>) filter.invoke(generator,
                 java.util.Arrays.asList(keep, drop, other));
-        org.junit.Assert.assertEquals("只应保留 test_table", 1, result.size());
-        org.junit.Assert.assertEquals("保留 test_table", "test_table", result.get(0).getTableName());
+        org.junit.jupiter.api.Assertions.assertEquals(1, result.size(), "只应保留 test_table");
+        org.junit.jupiter.api.Assertions.assertEquals("test_table", result.get(0).getTableName(), "保留 test_table");
     }
 
     // ===== 表名前缀/后缀剥离 =====
@@ -293,7 +293,7 @@ public class CodeGeneratorTest {
         java.lang.reflect.Method resolve = CodeGenerator.class.getDeclaredMethod("resolveClassName", String.class);
         resolve.setAccessible(true);
         Object className = resolve.invoke(generator, "t_xxl_job_info_log");
-        org.junit.Assert.assertEquals("前后缀剥离后类名应为 XxlJobInfo", "XxlJobInfo", className);
+        org.junit.jupiter.api.Assertions.assertEquals("XxlJobInfo", className, "前后缀剥离后类名应为 XxlJobInfo");
     }
 
     // ===== 列忽略：精确列名 + 前缀 =====
@@ -311,9 +311,9 @@ public class CodeGeneratorTest {
         invokeGenerate(generator, buildTable(true), true, false);
 
         String entity = readFile("com/example/entity/TestTable.java");
-        assertFalse("name 列应被忽略", entity.contains("private String name;"));
-        assertFalse("create_time 列应被前缀忽略", entity.contains("private LocalDate createTime;"));
-        assertTrue("主键应保留", entity.contains("private Long id;"));
+        assertFalse(entity.contains("private String name;"), "name 列应被忽略");
+        assertFalse(entity.contains("private LocalDate createTime;"), "create_time 列应被前缀忽略");
+        assertTrue(entity.contains("private Long id;"), "主键应保留");
     }
 
     // ===== fileOverride=false：已存在文件跳过且不覆盖 =====
@@ -326,8 +326,8 @@ public class CodeGeneratorTest {
 
         invokeGenerate(generator, buildTable(true), true, false);
         String content = new String(Files.readAllBytes(entityFile.toPath()), "UTF-8");
-        assertTrue("默认不覆盖用户手改文件", content.startsWith("// user edited"));
-        assertFalse("不应产生 .bak 文件", new File(entityFile.getAbsolutePath() + ".bak").exists());
+        assertTrue(content.startsWith("// user edited"), "默认不覆盖用户手改文件");
+        assertFalse(new File(entityFile.getAbsolutePath() + ".bak").exists(), "不应产生 .bak 文件");
     }
 
     // ===== fileOverride=true：备份原文件为 .java.bak 后覆盖 =====
@@ -347,11 +347,11 @@ public class CodeGeneratorTest {
 
         invokeGenerate(generator, buildTable(true), true, false);
         String content = new String(Files.readAllBytes(entityFile.toPath()), "UTF-8");
-        assertTrue("应覆盖为生成内容", content.contains("@Table(\"test_table\")"));
-        assertTrue("应保留 .bak 备份", new File(entityFile.getAbsolutePath() + ".bak").exists());
+        assertTrue(content.contains("@Table(\"test_table\")"), "应覆盖为生成内容");
+        assertTrue(new File(entityFile.getAbsolutePath() + ".bak").exists(), "应保留 .bak 备份");
         String backup = new String(Files.readAllBytes(
                 new File(entityFile.getAbsolutePath() + ".bak").toPath()), "UTF-8");
-        assertTrue("备份应是用户手改内容", backup.startsWith("// user edited"));
+        assertTrue(backup.startsWith("// user edited"), "备份应是用户手改内容");
     }
 
     // ===== 自动填充字段识别：按 AuditMetaObjectHandler 的属性名标注注释 =====
@@ -374,10 +374,8 @@ public class CodeGeneratorTest {
         CodeGenerator generator = createGenerator(null);
         invokeGenerate(generator, table, true, false);
         String entity = readFile("com/example/entity/TestTable.java");
-        assertTrue("create_user_id 应标注 INSERT 填充",
-                entity.contains("自动填充（INSERT）：由 AuditMetaObjectHandler 赋值"));
-        assertTrue("update_time 应标注 INSERT / UPDATE 填充",
-                entity.contains("自动填充（INSERT / UPDATE）：由 AuditMetaObjectHandler 赋值"));
+        assertTrue(entity.contains("自动填充（INSERT）：由 AuditMetaObjectHandler 赋值"), "create_user_id 应标注 INSERT 填充");
+        assertTrue(entity.contains("自动填充（INSERT / UPDATE）：由 AuditMetaObjectHandler 赋值"), "update_time 应标注 INSERT / UPDATE 填充");
     }
 
     // ===== 自动填充识别不受 useActualColumnNames 影响 =====
@@ -399,8 +397,7 @@ public class CodeGeneratorTest {
         invokeGenerate(new CodeGenerator(config), table, true, false);
 
         String entity = readFile("com/example/entity/TestTable.java");
-        assertTrue("实际列名模式下仍应识别填充字段",
-                entity.contains("自动填充（INSERT / UPDATE）"));
+        assertTrue(entity.contains("自动填充（INSERT / UPDATE）"), "实际列名模式下仍应识别填充字段");
     }
 
     // ===== 文件名格式化：实体/DAO 按 %s 格式生成且互相引用一致 =====
@@ -418,10 +415,10 @@ public class CodeGeneratorTest {
         invokeGenerate(new CodeGenerator(config), buildTable(true), true, true);
 
         String entity = readFile("com/example/entity/TestTableEntity.java");
-        assertTrue("实体类名应为 TestTableEntity", entity.contains("public class TestTableEntity"));
+        assertTrue(entity.contains("public class TestTableEntity"), "实体类名应为 TestTableEntity");
         String dao = readFile("com/example/dao/TestTableEntityMapper.java");
-        assertTrue("DAO 应引用格式化后的实体类名", dao.contains("extends BaseDao<TestTableEntity,"));
-        assertTrue("DAO 类名应为 TestTableEntityMapper", dao.contains("public class TestTableEntityMapper"));
+        assertTrue(dao.contains("extends BaseDao<TestTableEntity,"), "DAO 应引用格式化后的实体类名");
+        assertTrue(dao.contains("public class TestTableEntityMapper"), "DAO 类名应为 TestTableEntityMapper");
     }
 
     // ===== 类名格式必须包含 %s =====
@@ -429,9 +426,9 @@ public class CodeGeneratorTest {
     public void testInvalidFormatRejected() {
         try {
             StrategyConfig.builder().includeTables("t").formatEntityName("NoPlaceHolder");
-            org.junit.Assert.fail("format without %s should be rejected");
+            org.junit.jupiter.api.Assertions.fail("format without %s should be rejected");
         } catch (IllegalArgumentException e) {
-            assertTrue("错误信息应提示 %s", e.getMessage().contains("%s"));
+            assertTrue(e.getMessage().contains("%s"), "错误信息应提示 %s");
         }
     }
 
@@ -445,8 +442,8 @@ public class CodeGeneratorTest {
         invokeGenerate(generator, table, true, false);
 
         String entity = readFile("com/example/entity/TestTable.java");
-        assertTrue("有表注释时也应输出 @author", entity.contains("@author tester"));
-        assertTrue("有表注释时也应输出 @date", entity.contains("@date"));
-        assertTrue("有表注释时应包含表注释文本", entity.contains("业务表"));
+        assertTrue(entity.contains("@author tester"), "有表注释时也应输出 @author");
+        assertTrue(entity.contains("@date"), "有表注释时也应输出 @date");
+        assertTrue(entity.contains("业务表"), "有表注释时应包含表注释文本");
     }
 }

@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.exception.TinyJdbcException;
 import org.tinycloud.jdbc.sql.FieldReference;
 import org.tinycloud.jdbc.sql.FuncBuilder;
@@ -17,10 +17,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * SQL 构造 DSL 的安全加固回归测试。
@@ -50,8 +50,7 @@ public class SqlDslSecurityVerifyMain {
             SQL.table("t").select().where(w -> w.and("a.id", operator, 1));
             fail("Expected TinyJdbcException for operator: " + operator);
         } catch (TinyJdbcException e) {
-            assertTrue("message should mention operator: " + e.getMessage(),
-                    e.getMessage().contains("operator") || e.getMessage().contains("Operator"));
+            assertTrue(e.getMessage().contains("operator") || e.getMessage().contains("Operator"), "message should mention operator: " + e.getMessage());
         }
     }
 

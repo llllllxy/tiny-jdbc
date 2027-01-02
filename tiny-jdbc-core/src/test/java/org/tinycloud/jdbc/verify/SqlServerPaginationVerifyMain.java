@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.page.IPageHandle;
 import org.tinycloud.jdbc.page.Oracle12cPageHandleImpl;
 import org.tinycloud.jdbc.page.PageHandleFactory;

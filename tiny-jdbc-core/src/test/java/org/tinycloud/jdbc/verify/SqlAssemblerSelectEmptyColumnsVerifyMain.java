@@ -1,13 +1,13 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.annotation.Column;
 import org.tinycloud.jdbc.annotation.Table;
 import org.tinycloud.jdbc.exception.TinyJdbcException;
 import org.tinycloud.jdbc.support.SqlAssembler;
 
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * SqlAssembler.buildSelectSql 全字段 exist=false 时的边界校验测试。

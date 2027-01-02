@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.tinycloud.jdbc.annotation.IdType;
 import org.tinycloud.jdbc.config.TinyJdbcRuntime;
@@ -20,10 +20,10 @@ import org.tinycloud.jdbc.util.DbType;
 
 import java.lang.reflect.Field;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * 主键生成路由的测试：内置策略分发、CUSTOM 统一、SEQUENCE、AUTO_INCREMENT/INPUT 特殊分支与类型校验。
@@ -259,7 +259,7 @@ public class IdGeneratorVerifyMain {
         assertTrue(runtime.getSnowflakeId() == runtime.getSnowflakeId());
         long first = runtime.getSnowflakeId().nextId();
         long second = runtime.getSnowflakeId().nextId();
-        assertTrue("snowflake id should increase", second > first);
+        assertTrue(second > first, "snowflake id should increase");
     }
 
     private IdContext ctx(Object obj, Field field, Class<?> fieldType, IdType idType) {

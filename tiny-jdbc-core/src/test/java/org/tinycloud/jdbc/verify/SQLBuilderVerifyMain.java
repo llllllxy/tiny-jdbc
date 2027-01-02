@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.sql.FieldReference;
 import org.tinycloud.jdbc.sql.FuncBuilder;
 import org.tinycloud.jdbc.sql.RawSql;
@@ -9,7 +9,7 @@ import org.tinycloud.jdbc.sql.SQL;
 import java.util.Arrays;
 import java.util.Collections;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.tinycloud.jdbc.sql.FuncBuilder.avg;
 import static org.tinycloud.jdbc.sql.FuncBuilder.coalesce;
 import static org.tinycloud.jdbc.sql.FuncBuilder.col;

@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.tinycloud.jdbc.annotation.Column;
@@ -23,9 +23,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * 批量更新 / 批量删除增强（updateByIds / updateBatch / deleteBatch）的 SQL 组装、参数顺序、
@@ -116,25 +116,25 @@ public class BatchUpdateDeleteVerifyMain {
                     new BatchPlainUser());
             fail("empty SET should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("updateColumns can not null"));
+            assertTrue(e.getMessage().contains("updateColumns can not null"), e.getMessage());
         }
         try {
             SqlAssembler.buildUpdateByIdsSql(BatchPlainUser.class, new ArrayList<Object>(), new BatchPlainUser());
             fail("empty ids should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("ids cannot be null or empty"));
+            assertTrue(e.getMessage().contains("ids cannot be null or empty"), e.getMessage());
         }
         try {
             SqlAssembler.buildUpdateByIdsSql(BatchPlainUser.class, Arrays.<Object>asList(1L, null), new BatchPlainUser());
             fail("null id element should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("ids cannot contain null"));
+            assertTrue(e.getMessage().contains("ids cannot contain null"), e.getMessage());
         }
         try {
             SqlAssembler.buildUpdateByIdsSql(BatchPlainUser.class, Collections.<Object>singletonList(1L), null);
             fail("null entity should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("entity cannot be null"));
+            assertTrue(e.getMessage().contains("entity cannot be null"), e.getMessage());
         }
     }
 
@@ -155,19 +155,19 @@ public class BatchUpdateDeleteVerifyMain {
             support.updateByIds(Collections.<Long>emptyList(), entity);
             fail("empty ids should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("ids cannot be null or empty"));
+            assertTrue(e.getMessage().contains("ids cannot be null or empty"), e.getMessage());
         }
         try {
             support.updateByIds(Arrays.asList(1L, null), entity);
             fail("null id should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("ids cannot contain null"));
+            assertTrue(e.getMessage().contains("ids cannot contain null"), e.getMessage());
         }
         try {
             support.updateByIds(Collections.singletonList(1L), null);
             fail("null entity should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("entity cannot be null"));
+            assertTrue(e.getMessage().contains("entity cannot be null"), e.getMessage());
         }
     }
 
@@ -203,19 +203,19 @@ public class BatchUpdateDeleteVerifyMain {
             support.updateBatch(Arrays.asList(c1, c2), true);
             fail("mismatched SQL in JDBC_BATCH should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("updateBatch requires the same SQL"));
+            assertTrue(e.getMessage().contains("updateBatch requires the same SQL"), e.getMessage());
         }
         try {
             support.updateBatch(Collections.<BatchLogicUser>emptyList(), true);
             fail("empty collection should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("entities cannot be null or empty"));
+            assertTrue(e.getMessage().contains("entities cannot be null or empty"), e.getMessage());
         }
         try {
             support.updateBatch(Arrays.asList(a, null), true);
             fail("null entity should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("entities cannot contain null"));
+            assertTrue(e.getMessage().contains("entities cannot contain null"), e.getMessage());
         }
     }
 
@@ -292,19 +292,19 @@ public class BatchUpdateDeleteVerifyMain {
             support.deleteBatch(Collections.<BatchLogicUser>emptyList());
             fail("empty collection should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("entities cannot be null or empty"));
+            assertTrue(e.getMessage().contains("entities cannot be null or empty"), e.getMessage());
         }
         try {
             support.deleteBatch(Arrays.asList(a, null));
             fail("null entity should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("entities cannot contain null"));
+            assertTrue(e.getMessage().contains("entities cannot contain null"), e.getMessage());
         }
         try {
             support.deleteBatch(Collections.singletonList(new BatchLogicUser(null, "x", null, null)));
             fail("null primary key should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("primary key cannot be null"));
+            assertTrue(e.getMessage().contains("primary key cannot be null"), e.getMessage());
         }
     }
 

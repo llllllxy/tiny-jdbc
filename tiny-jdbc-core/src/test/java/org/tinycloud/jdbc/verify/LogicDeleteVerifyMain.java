@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.tinycloud.jdbc.annotation.Column;
 import org.tinycloud.jdbc.annotation.Id;
@@ -26,10 +26,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * 逻辑删除 SQL 组装测试：覆盖 SqlAssembler 全部 build* 方法、参数顺序与元数据校验。
@@ -223,14 +223,14 @@ public class LogicDeleteVerifyMain {
         assertTrue(single.getSql().startsWith("INSERT INTO t_logic_user "));
         assertTrue(single.getSql().contains("deleted"));
         assertEquals(Arrays.asList(1L, "alice", 1, 0), single.getParameters());
-        assertEquals("插入应回写未删除值到实体", Integer.valueOf(0), inserted.getDeleted());
+        assertEquals(Integer.valueOf(0), inserted.getDeleted(), "插入应回写未删除值到实体");
 
         // 即使实体显式设了已删除值，插入也强制为未删除并回写
         LogicUser forcedUser = user(1L, "alice", 1, 1);
         SqlProvider forced = SqlAssembler.buildInsertSql(forcedUser, false,
                 new JdbcTemplate(), runtime());
         assertEquals(Arrays.asList(1L, "alice", 1, 0), forced.getParameters());
-        assertEquals("显式设置的已删除值应被覆盖回写", Integer.valueOf(0), forcedUser.getDeleted());
+        assertEquals(Integer.valueOf(0), forcedUser.getDeleted(), "显式设置的已删除值应被覆盖回写");
 
         LogicUser batchA = user(1L, "a", 1, null);
         LogicUser batchB = user(2L, "b", 1, 1);
@@ -240,8 +240,8 @@ public class LogicDeleteVerifyMain {
         assertTrue(batch.getColumns().contains("deleted"));
         assertEquals(0, batch.getRows().get(0)[batch.getColumns().indexOf("deleted")]);
         assertEquals(0, batch.getRows().get(1)[batch.getColumns().indexOf("deleted")]);
-        assertEquals("批量插入每行都应回写未删除值", Integer.valueOf(0), batchA.getDeleted());
-        assertEquals("批量插入每行都应回写未删除值", Integer.valueOf(0), batchB.getDeleted());
+        assertEquals(Integer.valueOf(0), batchA.getDeleted(), "批量插入每行都应回写未删除值");
+        assertEquals(Integer.valueOf(0), batchB.getDeleted(), "批量插入每行都应回写未删除值");
     }
 
     @Test
@@ -259,7 +259,7 @@ public class LogicDeleteVerifyMain {
     public void testSelectByEntity() {
         SqlProvider withWhere = SqlAssembler.buildSelectSql(user(1L, "alice", 1, 1));
         assertTrue(withWhere.getSql().contains("WHERE id=? AND user_name=? AND status=? AND deleted=?"));
-        assertEquals("实体上的 deleted 值不应重复产生条件", 4, withWhere.getParameters().size());
+        assertEquals(4, withWhere.getParameters().size(), "实体上的 deleted 值不应重复产生条件");
         assertEquals(Arrays.asList(1L, "alice", 1, 0), withWhere.getParameters());
 
         SqlProvider noWhere = SqlAssembler.buildSelectSql(new LogicUser());
@@ -298,7 +298,7 @@ public class LogicDeleteVerifyMain {
         // 同一 criteria 被 count + data 复用时，逻辑删除条件只追加一次
         SqlProvider data = SqlAssembler.buildSelectCriteriaSql(criteria, LogicUser.class);
         int removedChars = data.getSql().length() - data.getSql().replace("deleted=?", "").length();
-        assertEquals("同一 criteria 复用时逻辑删除条件只应出现一次", 9, removedChars);
+        assertEquals(9, removedChars, "同一 criteria 复用时逻辑删除条件只应出现一次");
         assertEquals(Arrays.asList(1, 0, 2), data.getParameters());
 
         LambdaQueryCriteria<LogicUser> lambdaCount = new LambdaQueryCriteria<LogicUser>()
@@ -319,14 +319,12 @@ public class LogicDeleteVerifyMain {
                 .orderByDesc("status")
                 .last("LIMIT 10");
         SqlProvider data = SqlAssembler.buildSelectCriteriaSql(criteria, LogicUser.class);
-        assertTrue(data.getSql(),
-                data.getSql().contains("WHERE (status = ?) AND deleted=? GROUP BY status HAVING COUNT(*) >= ? ORDER BY status DESC LIMIT 10"));
+        assertTrue(data.getSql().contains("WHERE (status = ?) AND deleted=? GROUP BY status HAVING COUNT(*) >= ? ORDER BY status DESC LIMIT 10"), data.getSql());
         assertEquals(Arrays.asList(1, 0, 2), data.getParameters());
 
         // 同一 criteria 再算 COUNT：走分组子查询，deleted 只追加一次，参数顺序 WHERE → deleted → HAVING
         SqlProvider count = SqlAssembler.buildSelectCountCriteriaSql(criteria, LogicUser.class);
-        assertTrue(count.getSql(),
-                count.getSql().contains("SELECT COUNT(*) FROM (SELECT 1 FROM t_logic_user WHERE (status = ?) AND deleted=? GROUP BY status HAVING COUNT(*) >= ?) tiny_jdbc_count"));
+        assertTrue(count.getSql().contains("SELECT COUNT(*) FROM (SELECT 1 FROM t_logic_user WHERE (status = ?) AND deleted=? GROUP BY status HAVING COUNT(*) >= ?) tiny_jdbc_count"), count.getSql());
         assertEquals(Arrays.asList(1, 0, 2), count.getParameters());
     }
 
@@ -427,23 +425,23 @@ public class LogicDeleteVerifyMain {
         QueryCriteria<LogicUser> criteria = new QueryCriteria<LogicUser>()
                 .eq("status", 1).or().eq("status", 2);
         SqlProvider select = SqlAssembler.buildSelectCriteriaSql(criteria, LogicUser.class);
-        assertTrue(select.getSql(), select.getSql().contains("WHERE (status = ? OR status = ?) AND deleted=?"));
+        assertTrue(select.getSql().contains("WHERE (status = ? OR status = ?) AND deleted=?"), select.getSql());
         assertEquals(Arrays.asList(1, 2, 0), select.getParameters());
 
         SqlProvider count = SqlAssembler.buildSelectCountCriteriaSql(criteria, LogicUser.class);
-        assertTrue(count.getSql(), count.getSql().contains("WHERE (status = ? OR status = ?) AND deleted=?"));
+        assertTrue(count.getSql().contains("WHERE (status = ? OR status = ?) AND deleted=?"), count.getSql());
         assertEquals(Arrays.asList(1, 2, 0), count.getParameters());
 
         UpdateCriteria<LogicUser> update = new UpdateCriteria<LogicUser>()
                 .set("user_name", "z").eq("status", 1).or().eq("status", 2);
         SqlProvider updateSql = SqlAssembler.buildUpdateByCriteriaSql(update, LogicUser.class);
-        assertTrue(updateSql.getSql(), updateSql.getSql().contains("WHERE (status = ? OR status = ?) AND deleted=?"));
+        assertTrue(updateSql.getSql().contains("WHERE (status = ? OR status = ?) AND deleted=?"), updateSql.getSql());
         assertEquals(Arrays.asList("z", 1, 2, 0), updateSql.getParameters());
 
         UpdateCriteria<LogicUser> delete = new UpdateCriteria<LogicUser>()
                 .eq("status", 1).or().eq("status", 2);
         SqlProvider deleteSql = SqlAssembler.buildDeleteCriteriaSql(delete, LogicUser.class);
-        assertTrue(deleteSql.getSql(), deleteSql.getSql().contains("WHERE (status = ? OR status = ?) AND deleted=?"));
+        assertTrue(deleteSql.getSql().contains("WHERE (status = ? OR status = ?) AND deleted=?"), deleteSql.getSql());
         assertEquals(Arrays.asList(1, 1, 2, 0), deleteSql.getParameters());
     }
 
@@ -453,9 +451,9 @@ public class LogicDeleteVerifyMain {
                 .eq("status", 1)
                 .and(c -> c.eq("user_name", "a").or().eq("user_name", "b"));
         SqlProvider provider = SqlAssembler.buildSelectCriteriaSql(criteria, LogicUser.class);
-        assertTrue(provider.getSql(), provider.getSql().contains("AND deleted=?"));
+        assertTrue(provider.getSql().contains("AND deleted=?"), provider.getSql());
         // 逻辑删除条件必须在嵌套块之外，且整个用户条件被包在括号内
-        assertTrue(provider.getSql(), provider.getSql().contains("WHERE (status = ? AND ("));
+        assertTrue(provider.getSql().contains("WHERE (status = ? AND ("), provider.getSql());
         assertEquals(Arrays.asList(1, "a", "b", 0), provider.getParameters());
     }
 
@@ -547,7 +545,7 @@ public class LogicDeleteVerifyMain {
                     .where(c -> c.eq("status", 1)).logicDelete();
             fail("logicDelete() + JOIN should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("single-table SELECT / UPDATE / DELETE"));
+            assertTrue(e.getMessage().contains("single-table SELECT / UPDATE / DELETE"), e.getMessage());
         }
 
         // UNION：先 logicDelete() 再 union，渲染时拒绝
@@ -558,7 +556,7 @@ public class LogicDeleteVerifyMain {
             a.toSql();
             fail("logicDelete() + UNION should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("UNION are not supported"));
+            assertTrue(e.getMessage().contains("UNION are not supported"), e.getMessage());
         }
 
         // FROM 子查询
@@ -568,7 +566,7 @@ public class LogicDeleteVerifyMain {
                     .logicDelete();
             fail("logicDelete() + from(subQuery) should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("FROM(sub-query)"));
+            assertTrue(e.getMessage().contains("FROM(sub-query)"), e.getMessage());
         }
 
         // INSERT
@@ -576,7 +574,7 @@ public class LogicDeleteVerifyMain {
             SQL.table(LogicUser.class).insert("status").values(1).logicDelete();
             fail("logicDelete() + INSERT should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("does not support INSERT"));
+            assertTrue(e.getMessage().contains("does not support INSERT"), e.getMessage());
         }
 
         // 字符串表名：没有实体元数据
@@ -584,7 +582,7 @@ public class LogicDeleteVerifyMain {
             SQL.table("t_logic_user").select().logicDelete();
             fail("logicDelete() with string table should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("SQL.table(EntityClass)"));
+            assertTrue(e.getMessage().contains("SQL.table(EntityClass)"), e.getMessage());
         }
 
         // 无 @LogicDelete 的实体
@@ -592,7 +590,7 @@ public class LogicDeleteVerifyMain {
             SQL.table(VerifyDemoEntity.class).select().logicDelete();
             fail("logicDelete() on entity without @LogicDelete should be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("not annotated with @LogicDelete"));
+            assertTrue(e.getMessage().contains("not annotated with @LogicDelete"), e.getMessage());
         }
 
         // update / delete 仍要求用户给出 WHERE（不因 logicDelete() 放行全表）
@@ -600,13 +598,13 @@ public class LogicDeleteVerifyMain {
             SQL.table(LogicUser.class).update().set("status", 1).logicDelete().toSql();
             fail("update without WHERE should still be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("requires a WHERE clause"));
+            assertTrue(e.getMessage().contains("requires a WHERE clause"), e.getMessage());
         }
         try {
             SQL.table(LogicUser.class).delete().logicDelete().toSql();
             fail("delete without WHERE should still be rejected");
         } catch (TinyJdbcException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("requires a WHERE clause"));
+            assertTrue(e.getMessage().contains("requires a WHERE clause"), e.getMessage());
         }
     }
 
@@ -781,7 +779,6 @@ public class LogicDeleteVerifyMain {
         SqlProvider second = SqlAssembler.buildSelectCriteriaSql(criteria, LogicUser.class);
         assertTrue(second.getSql().contains("WHERE (status = ? AND id = ?) AND deleted=?"));
         assertEquals(Arrays.asList(1, 7L, 0), second.getParameters());
-        assertEquals("逻辑删除条件只应出现一次", 9,
-                second.getSql().length() - second.getSql().replace("deleted=?", "").length());
+        assertEquals(9, second.getSql().length() - second.getSql().replace("deleted=?", "").length(), "逻辑删除条件只应出现一次");
     }
 }

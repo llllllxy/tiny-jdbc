@@ -1,9 +1,10 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.AfterClass;
-import org.junit.Assert;
-import org.junit.BeforeClass;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -58,10 +59,9 @@ public class MysqlRealDbSmokeTest {
     private static JdbcTemplate jdbc;
     private static Support support;
 
-    @BeforeClass
+    @BeforeAll
     public static void setUp() {
-        org.junit.Assume.assumeTrue("set -Dtinyjdbc.smoke=true to run real DB smoke test",
-                Boolean.getBoolean("tinyjdbc.smoke"));
+        Assumptions.assumeTrue(Boolean.getBoolean("tinyjdbc.smoke"), "set -Dtinyjdbc.smoke=true to run real DB smoke test");
         String url = System.getProperty("tinyjdbc.smoke.url",
                 "jdbc:mysql://127.0.0.1:3306/xxl_job?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai");
         String user = System.getProperty("tinyjdbc.smoke.user", "root");
@@ -88,7 +88,7 @@ public class MysqlRealDbSmokeTest {
                 + "delete_time DATETIME)");
     }
 
-    @AfterClass
+    @AfterAll
     public static void tearDown() {
         if (jdbc != null) {
             jdbc.execute("DROP TABLE IF EXISTS " + TABLE);
@@ -104,15 +104,15 @@ public class MysqlRealDbSmokeTest {
         u.setBirthday(LocalDate.of(2000, 1, 2));
         u.setRemark("null-param-check");
         int affected = support.insert(u);
-        Assert.assertEquals(1, affected);
-        Assert.assertNotNull("auto increment key should be written back", u.getId());
+        Assertions.assertEquals(1, affected);
+        Assertions.assertNotNull(u.getId(), "auto increment key should be written back");
 
         SmokeUser loaded = support.selectById(u.getId());
-        Assert.assertNotNull(loaded);
-        Assert.assertEquals("smoke-1", loaded.getName());
-        Assert.assertEquals(Integer.valueOf(20), loaded.getAge());
-        Assert.assertEquals(u.getBirthday(), loaded.getBirthday());
-        Assert.assertEquals("null-param-check", loaded.getRemark());
+        Assertions.assertNotNull(loaded);
+        Assertions.assertEquals("smoke-1", loaded.getName());
+        Assertions.assertEquals(Integer.valueOf(20), loaded.getAge());
+        Assertions.assertEquals(u.getBirthday(), loaded.getBirthday());
+        Assertions.assertEquals("null-param-check", loaded.getRemark());
     }
 
     @Test
@@ -123,23 +123,23 @@ public class MysqlRealDbSmokeTest {
 
         List<SmokeUser> list = support.select(new QueryCriteria<SmokeUser>()
                 .gte("age", 20).like("name", "a").orderByDesc("age"));
-        Assert.assertTrue("criteria select should return rows", list.size() >= 2);
-        Assert.assertTrue("order by desc should hold", list.get(0).getAge() >= list.get(list.size() - 1).getAge());
+        Assertions.assertTrue(list.size() >= 2, "criteria select should return rows");
+        Assertions.assertTrue(list.get(0).getAge() >= list.get(list.size() - 1).getAge(), "order by desc should hold");
 
         long count = support.selectCount(new QueryCriteria<SmokeUser>().gte("age", 20));
-        Assert.assertTrue("count should match rows", count >= 2L);
+        Assertions.assertTrue(count >= 2L, "count should match rows");
 
         int updated = support.update(new UpdateCriteria<SmokeUser>()
                 .set("remark", "criteria-update")
                 .eq("name", "alpha"));
-        Assert.assertTrue("criteria update should affect rows", updated >= 1);
+        Assertions.assertTrue(updated >= 1, "criteria update should affect rows");
 
         SmokeUser one = support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "alpha"));
-        Assert.assertEquals("criteria-update", one.getRemark());
+        Assertions.assertEquals("criteria-update", one.getRemark());
 
         int deleted = support.delete(new UpdateCriteria<SmokeUser>().eq("name", "gamma"));
-        Assert.assertTrue("criteria delete should affect rows", deleted >= 1);
-        Assert.assertNull(support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "gamma")));
+        Assertions.assertTrue(deleted >= 1, "criteria delete should affect rows");
+        Assertions.assertNull(support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "gamma")));
     }
 
     @Test
@@ -148,16 +148,16 @@ public class MysqlRealDbSmokeTest {
         List<SmokeUser> list = support.select(new LambdaQueryCriteria<SmokeUser>()
                 .gt(SmokeUser::getAge, 40)
                 .orderByDesc(SmokeUser::getAge));
-        Assert.assertFalse("lambda criteria should find row", list.isEmpty());
+        Assertions.assertFalse(list.isEmpty(), "lambda criteria should find row");
 
         List<SmokeUser> built = support.select(SQL.table(SmokeUser.class)
                 .select("id", "name", "age", "birthday", "create_time", "remark")
                 .where(c -> c.eq("name", "lambda-a")));
-        Assert.assertEquals(1, built.size());
+        Assertions.assertEquals(1, built.size());
 
         Long count = jdbc.queryForObject("SELECT count(*) FROM " + TABLE + " WHERE name = ?",
                 Long.class, "lambda-a");
-        Assert.assertNotNull(count);
+        Assertions.assertNotNull(count);
     }
 
     @Test
@@ -169,13 +169,13 @@ public class MysqlRealDbSmokeTest {
         support.paginate(new QueryCriteria<SmokeUser>()
                 .like("name", "page-")
                 .orderBy("name", false), page);
-        Assert.assertEquals(12L, page.getTotal().longValue());
-        Assert.assertEquals(5, page.getRecords().size());
-        Assert.assertEquals(3L, page.getPages().longValue());
+        Assertions.assertEquals(12L, page.getTotal().longValue());
+        Assertions.assertEquals(5, page.getRecords().size());
+        Assertions.assertEquals(3L, page.getPages().longValue());
 
         // count 不应受 ORDER BY 影响，两条路径结果一致
         long viaCount = support.selectCount(new QueryCriteria<SmokeUser>().like("name", "page-"));
-        Assert.assertEquals(page.getTotal().longValue(), viaCount);
+        Assertions.assertEquals(page.getTotal().longValue(), viaCount);
     }
 
     @Test
@@ -188,7 +188,7 @@ public class MysqlRealDbSmokeTest {
                 .gte("age", 20)
                 .groupBy("age");
         List<SmokeUser> rows = support.select(criteria);
-        Assert.assertNotNull("group by having query should execute", rows);
+        Assertions.assertNotNull(rows, "group by having query should execute");
     }
 
     @Test
@@ -202,11 +202,11 @@ public class MysqlRealDbSmokeTest {
             users.add(u);
         }
         int[] multi = support.batchInsert(users, true, BatchMode.MULTI_VALUE);
-        Assert.assertEquals(7, multi.length);
+        Assertions.assertEquals(7, multi.length);
         int[] jdbcBatch = support.batchInsert(users, true, BatchMode.JDBC_BATCH);
-        Assert.assertEquals(7, jdbcBatch.length);
+        Assertions.assertEquals(7, jdbcBatch.length);
         long n = support.selectCount(new QueryCriteria<SmokeUser>().like("name", "batch-"));
-        Assert.assertEquals("all batch rows should be inserted", 14L, n);
+        Assertions.assertEquals(14L, n, "all batch rows should be inserted");
     }
 
     @Test
@@ -217,15 +217,14 @@ public class MysqlRealDbSmokeTest {
         try {
             template.execute(status -> {
                 support.insert(newUser("rollback-me", 99));
-                Assert.assertNotNull(support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "rollback-me")));
+                Assertions.assertNotNull(support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "rollback-me")));
                 status.setRollbackOnly();
                 return null;
             });
         } catch (RuntimeException e) {
-            Assert.fail("transaction should not throw: " + e.getMessage());
+            Assertions.fail("transaction should not throw: " + e.getMessage());
         }
-        Assert.assertNull("row should be rolled back",
-                support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "rollback-me")));
+        Assertions.assertNull(support.selectOne(new QueryCriteria<SmokeUser>().eq("name", "rollback-me")), "row should be rolled back");
     }
 
     @Test
@@ -234,10 +233,10 @@ public class MysqlRealDbSmokeTest {
         u.setRemark(null);
         support.insert(u, false);
         SmokeUser loaded = support.selectById(u.getId());
-        Assert.assertNull("NULL column should map to null", loaded.getRemark());
+        Assertions.assertNull(loaded.getRemark(), "NULL column should map to null");
 
         int n = support.deleteByIds(Arrays.asList(u.getId()));
-        Assert.assertEquals(1, n);
+        Assertions.assertEquals(1, n);
     }
 
     @Test
@@ -245,23 +244,23 @@ public class MysqlRealDbSmokeTest {
         support.insert(newUser("cmp-a", 11));
         support.insert(newUser("cmp-b", 22));
         support.insert(newUser("cmp-c", 33));
-        Assert.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
                 .lt("age", 33).like("name", "cmp-")).size());
-        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
                 .lte("age", 11).like("name", "cmp-")).size());
-        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
                 .gt("age", 22).like("name", "cmp-")).size());
-        Assert.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
                 .gte("age", 22).like("name", "cmp-")).size());
-        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
                 .notEq("name", "cmp-a").eq("name", "cmp-b")).size());
-        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
                 .leftLike("name", "cmp-a").rightLike("name", "cmp-")).size());
-        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
                 .notLike("name", "cmp-b").eq("age", 11)).size());
-        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
                 .between("age", 20, 30).like("name", "cmp-")).size());
-        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
                 .notBetween("age", 15, 40).like("name", "cmp-")).size());
     }
 
@@ -273,13 +272,13 @@ public class MysqlRealDbSmokeTest {
         nullUser.setAge(null);
         support.insert(nullUser);
 
-        Assert.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
                 .in("name", Arrays.asList("in-a", "in-b"))).size());
-        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
                 .notIn("name", "in-a", "in-b").like("name", "in-")).size());
-        Assert.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(1, support.select(new QueryCriteria<SmokeUser>()
                 .isNull("age").like("name", "in-")).size());
-        Assert.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
+        Assertions.assertEquals(2, support.select(new QueryCriteria<SmokeUser>()
                 .isNotNull("age").like("name", "in-")).size());
     }
 
@@ -294,7 +293,7 @@ public class MysqlRealDbSmokeTest {
         }
         List<SmokeUser> rows = support.select(new LambdaQueryCriteria<SmokeUser>()
                 .in(SmokeUser::getName, names));
-        Assert.assertEquals(120, rows.size());
+        Assertions.assertEquals(120, rows.size());
     }
 
     @Test
@@ -307,15 +306,15 @@ public class MysqlRealDbSmokeTest {
         List<SmokeUser> rows = support.select(new QueryCriteria<SmokeUser>()
                 .and(g -> g.eq("name", "logic-a").or().eq("name", "logic-b"))
                 .gte("age", 20));
-        Assert.assertEquals(1, rows.size());
-        Assert.assertEquals("logic-b", rows.get(0).getName());
+        Assertions.assertEquals(1, rows.size());
+        Assertions.assertEquals("logic-b", rows.get(0).getName());
 
         // or().and(group) 消费前置 OR
         rows = support.select(new QueryCriteria<SmokeUser>()
                 .eq("name", "logic-a")
                 .or()
                 .and(g -> g.eq("name", "logic-b").eq("age", 20)));
-        Assert.assertEquals(2, rows.size());
+        Assertions.assertEquals(2, rows.size());
     }
 
     @Test
@@ -325,11 +324,11 @@ public class MysqlRealDbSmokeTest {
         int n = support.update(new UpdateCriteria<SmokeUser>()
                 .set("remark", "eq-exists")
                 .exists("select 1 from xxl_job_group where id >= 0"));
-        Assert.assertTrue("EXISTS update should affect rows", n >= 1);
+        Assertions.assertTrue(n >= 1, "EXISTS update should affect rows");
         long c = support.selectCount(new QueryCriteria<SmokeUser>()
                 .apply("age >= ?", 60)
                 .notExists("select 1 from xxl_job_group where id = ?", 9999));
-        Assert.assertTrue("NOT EXISTS apply should execute", c >= 1L);
+        Assertions.assertTrue(c >= 1L, "NOT EXISTS apply should execute");
     }
 
     @Test
@@ -337,25 +336,25 @@ public class MysqlRealDbSmokeTest {
         SmokeUser u = newUser("native-q", 77);
         support.insert(u);
         List<SmokeUser> list = support.select("SELECT * FROM " + TABLE + " WHERE name = ?", "native-q");
-        Assert.assertEquals(1, list.size());
+        Assertions.assertEquals(1, list.size());
 
         List<String> names = support.selectSingleColumn(
                 "SELECT name FROM " + TABLE + " WHERE name = ?", String.class, "native-q");
-        Assert.assertEquals(Collections.singletonList("native-q"), names);
+        Assertions.assertEquals(Collections.singletonList("native-q"), names);
 
         List<SmokeUser> ones = support.select(
                 "SELECT * FROM " + TABLE + " WHERE name = ?", "native-q");
-        Assert.assertEquals(1, ones.size());
-        Assert.assertEquals("native-q", ones.get(0).getName());
+        Assertions.assertEquals(1, ones.size());
+        Assertions.assertEquals("native-q", ones.get(0).getName());
 
         List<java.util.Map<String, Object>> maps = support.selectMap(
                 "SELECT name, age FROM " + TABLE + " WHERE name = ?", "native-q");
-        Assert.assertEquals(1, maps.size());
-        Assert.assertEquals("native-q", maps.get(0).get("name"));
+        Assertions.assertEquals(1, maps.size());
+        Assertions.assertEquals("native-q", maps.get(0).get("name"));
 
         Page<java.util.Map<String, Object>> mp = new Page<java.util.Map<String, Object>>(1L, 10L);
         support.paginateMap("SELECT name, age FROM " + TABLE, mp);
-        Assert.assertTrue("paginateMap should return rows", mp.getRecords().size() > 0);
+        Assertions.assertTrue(mp.getRecords().size() > 0, "paginateMap should return rows");
     }
 
     @Test
@@ -367,20 +366,19 @@ public class MysqlRealDbSmokeTest {
         patch.setId(u.getId());
         patch.setRemark("patched");
         int n1 = support.updateById(patch, true);
-        Assert.assertEquals(1, n1);
-        Assert.assertEquals("patched", support.selectById(u.getId()).getRemark());
-        Assert.assertEquals("ignoreNulls=true must keep existing name",
-                "upd-id", support.selectById(u.getId()).getName());
+        Assertions.assertEquals(1, n1);
+        Assertions.assertEquals("patched", support.selectById(u.getId()).getRemark());
+        Assertions.assertEquals("upd-id", support.selectById(u.getId()).getName(), "ignoreNulls=true must keep existing name");
 
         SmokeUser full = new SmokeUser();
         full.setId(u.getId());
         full.setName("full-name");
         full.setAge(89);
         int n2 = support.updateById(full, false);
-        Assert.assertEquals(1, n2);
+        Assertions.assertEquals(1, n2);
         SmokeUser loaded = support.selectById(u.getId());
-        Assert.assertEquals("full-name", loaded.getName());
-        Assert.assertNull("ignoreNulls=false writes NULL", loaded.getRemark());
+        Assertions.assertEquals("full-name", loaded.getName());
+        Assertions.assertNull(loaded.getRemark(), "ignoreNulls=false writes NULL");
     }
 
     @Test
@@ -391,10 +389,10 @@ public class MysqlRealDbSmokeTest {
         support.insert(b);
         SmokeUser entity = new SmokeUser();
         entity.setName("del-entity");
-        Assert.assertTrue(support.delete(entity) >= 1);
-        Assert.assertNull(support.selectById(a.getId()));
-        Assert.assertEquals(1, support.deleteById(b.getId()));
-        Assert.assertNull(support.selectById(b.getId()));
+        Assertions.assertTrue(support.delete(entity) >= 1);
+        Assertions.assertNull(support.selectById(a.getId()));
+        Assertions.assertEquals(1, support.deleteById(b.getId()));
+        Assertions.assertNull(support.selectById(b.getId()));
     }
 
     @Test
@@ -405,31 +403,31 @@ public class MysqlRealDbSmokeTest {
                 .update()
                 .set("remark", "sql-builder")
                 .where(c -> c.eq("name", "sql-upd")));
-        Assert.assertEquals(1, n);
-        Assert.assertEquals("sql-builder", selectOne(new QueryCriteria<SmokeUser>().eq("name", "sql-upd")).getRemark());
+        Assertions.assertEquals(1, n);
+        Assertions.assertEquals("sql-builder", selectOne(new QueryCriteria<SmokeUser>().eq("name", "sql-upd")).getRemark());
 
         // 主表名不带别名时不能用 a.id；SQL 构建器 join 用表名限定列（仅验证执行链）
         List<SmokeUser> joined = support.select(SQL.table(SmokeUser.class)
                 .select("id", "name")
                 .where(c -> c.eq("name", "sql-upd")));
-        Assert.assertFalse("query should return row", joined.isEmpty());
+        Assertions.assertFalse(joined.isEmpty(), "query should return row");
 
         int d = support.update(SQL.table(SmokeUser.class)
                 .delete()
                 .where(c -> c.eq("name", "sql-del")));
-        Assert.assertEquals(1, d);
+        Assertions.assertEquals(1, d);
     }
 
     @Test
     public void test18PaginationEmptyAndFirstPage() {
         Page<SmokeUser> empty = new Page<SmokeUser>(1L, 10L);
         support.paginate(new QueryCriteria<SmokeUser>().eq("name", "__no_such_user__"), empty);
-        Assert.assertEquals(0L, empty.getTotal().longValue());
-        Assert.assertTrue(empty.getRecords().isEmpty());
+        Assertions.assertEquals(0L, empty.getTotal().longValue());
+        Assertions.assertTrue(empty.getRecords().isEmpty());
 
         Page<SmokeUser> first = new Page<SmokeUser>(1L, 3L);
         support.paginate(new QueryCriteria<SmokeUser>().like("name", "page-"), first);
-        Assert.assertTrue("first page should have records", first.getRecords().size() <= 3);
+        Assertions.assertTrue(first.getRecords().size() <= 3, "first page should have records");
     }
 
     @Test
@@ -442,9 +440,8 @@ public class MysqlRealDbSmokeTest {
                 .where(c -> c.like("name", "limit-"))
                 .orderBy(SmokeUser::getAge)
                 .limit(3));
-        Assert.assertEquals(3, rows.size());
-        Assert.assertTrue("limit results should be ordered asc by age",
-                rows.get(0).getAge() <= rows.get(2).getAge());
+        Assertions.assertEquals(3, rows.size());
+        Assertions.assertTrue(rows.get(0).getAge() <= rows.get(2).getAge(), "limit results should be ordered asc by age");
     }
 
     @Test
@@ -461,8 +458,8 @@ public class MysqlRealDbSmokeTest {
         Support withInterceptor = new Support(jdbc, support.getDataSource(),
                 Collections.<SqlInterceptor>singletonList(recorder));
         withInterceptor.insert(newUser("interceptor-1", 3));
-        Assert.assertFalse("interceptor should observe real SQL", calls.isEmpty());
-        Assert.assertTrue(calls.get(0).startsWith("INSERT"));
+        Assertions.assertFalse(calls.isEmpty(), "interceptor should observe real SQL");
+        Assertions.assertTrue(calls.get(0).startsWith("INSERT"));
     }
 
     @Test
@@ -476,39 +473,39 @@ public class MysqlRealDbSmokeTest {
         dead.setAge(1);
         logic.insert(alive);
         logic.insert(dead);
-        Assert.assertNotNull("auto increment key should be written back", alive.getId());
-        Assert.assertEquals("插入时写入未删除值", Integer.valueOf(0), deletedOf(alive.getId()));
-        Assert.assertEquals("插入后实体应回写未删除值", Integer.valueOf(0), alive.getDeleted());
+        Assertions.assertNotNull(alive.getId(), "auto increment key should be written back");
+        Assertions.assertEquals(Integer.valueOf(0), deletedOf(alive.getId()), "插入时写入未删除值");
+        Assertions.assertEquals(Integer.valueOf(0), alive.getDeleted(), "插入后实体应回写未删除值");
 
         // 软删除：数据库行仍在（deleted=1），查询看不到
-        Assert.assertEquals(1, logic.deleteById(dead.getId()));
-        Assert.assertEquals("数据库行应保留且 deleted=1", Integer.valueOf(1), deletedOf(dead.getId()));
-        Assert.assertNotNull("逻辑删除应写入 delete_time", deleteTimeOf(dead.getId()));
-        Assert.assertNull(logic.selectById(dead.getId()));
-        Assert.assertEquals(1, logic.select(new QueryCriteria<LogicSmokeUser>().eq("age", 1)).size());
+        Assertions.assertEquals(1, logic.deleteById(dead.getId()));
+        Assertions.assertEquals(Integer.valueOf(1), deletedOf(dead.getId()), "数据库行应保留且 deleted=1");
+        Assertions.assertNotNull(deleteTimeOf(dead.getId()), "逻辑删除应写入 delete_time");
+        Assertions.assertNull(logic.selectById(dead.getId()));
+        Assertions.assertEquals(1, logic.select(new QueryCriteria<LogicSmokeUser>().eq("age", 1)).size());
 
         // 顶层 OR 不能越过逻辑删除过滤（P0-1 真实 MySQL 回归）
         QueryCriteria<LogicSmokeUser> orQuery = new QueryCriteria<LogicSmokeUser>()
                 .eq("id", alive.getId()).or().eq("id", dead.getId());
         List<LogicSmokeUser> rows = logic.select(orQuery);
-        Assert.assertEquals("OR 条件不应查出已删除行", 1, rows.size());
-        Assert.assertEquals(alive.getId(), rows.get(0).getId());
-        Assert.assertEquals(1L, logic.selectCount(orQuery).longValue());
+        Assertions.assertEquals(1, rows.size(), "OR 条件不应查出已删除行");
+        Assertions.assertEquals(alive.getId(), rows.get(0).getId());
+        Assertions.assertEquals(1L, logic.selectCount(orQuery).longValue());
 
         // update(criteria) 的 OR 同样不能改到已删除行
-        Assert.assertEquals(1, logic.update(new UpdateCriteria<LogicSmokeUser>()
+        Assertions.assertEquals(1, logic.update(new UpdateCriteria<LogicSmokeUser>()
                 .set("age", 9).eq("id", alive.getId()).or().eq("id", dead.getId())));
-        Assert.assertEquals(Integer.valueOf(9), logic.selectById(alive.getId()).getAge());
-        Assert.assertEquals("已删除行的 age 不应被更新", Integer.valueOf(1), ageOf(dead.getId()));
+        Assertions.assertEquals(Integer.valueOf(9), logic.selectById(alive.getId()).getAge());
+        Assertions.assertEquals(Integer.valueOf(1), ageOf(dead.getId()), "已删除行的 age 不应被更新");
 
         // 空条件构造器仍被拒绝，不会退化成整表逻辑删除（P0-2）
         try {
             logic.delete(new UpdateCriteria<LogicSmokeUser>());
-            Assert.fail("empty criteria delete should be rejected");
+            Assertions.fail("empty criteria delete should be rejected");
         } catch (TinyJdbcException expected) {
-            Assert.assertTrue(expected.getMessage().contains("can not null or empty"));
+            Assertions.assertTrue(expected.getMessage().contains("can not null or empty"));
         }
-        Assert.assertEquals("未命中的行不应被标记删除", Integer.valueOf(0), deletedOf(alive.getId()));
+        Assertions.assertEquals(Integer.valueOf(0), deletedOf(alive.getId()), "未命中的行不应被标记删除");
 
         // 其余 4 条删除路径在真实 MySQL 上同样必须写入 delete_time
         LogicSmokeUser idsA = newLogicSmokeUser("logic-ids-a", 2);
@@ -522,25 +519,25 @@ public class MysqlRealDbSmokeTest {
         logic.insert(criteriaUser);
         logic.insert(lambdaUser);
 
-        Assert.assertEquals(2, logic.deleteByIds(Arrays.asList(idsA.getId(), idsB.getId())));
-        Assert.assertEquals("deleteByIds 应写入 delete_time", Integer.valueOf(1), deletedOf(idsA.getId()));
-        Assert.assertNotNull("deleteByIds 应写入 delete_time", deleteTimeOf(idsA.getId()));
-        Assert.assertNotNull("deleteByIds 应写入 delete_time", deleteTimeOf(idsB.getId()));
+        Assertions.assertEquals(2, logic.deleteByIds(Arrays.asList(idsA.getId(), idsB.getId())));
+        Assertions.assertEquals(Integer.valueOf(1), deletedOf(idsA.getId()), "deleteByIds 应写入 delete_time");
+        Assertions.assertNotNull(deleteTimeOf(idsA.getId()), "deleteByIds 应写入 delete_time");
+        Assertions.assertNotNull(deleteTimeOf(idsB.getId()), "deleteByIds 应写入 delete_time");
 
         LogicSmokeUser entityToDelete = new LogicSmokeUser();
         entityToDelete.setId(entityUser.getId());
-        Assert.assertEquals(1, logic.delete(entityToDelete));
-        Assert.assertEquals("delete(entity) 应写入 delete_time", Integer.valueOf(1), deletedOf(entityUser.getId()));
-        Assert.assertNotNull("delete(entity) 应写入 delete_time", deleteTimeOf(entityUser.getId()));
+        Assertions.assertEquals(1, logic.delete(entityToDelete));
+        Assertions.assertEquals(Integer.valueOf(1), deletedOf(entityUser.getId()), "delete(entity) 应写入 delete_time");
+        Assertions.assertNotNull(deleteTimeOf(entityUser.getId()), "delete(entity) 应写入 delete_time");
 
-        Assert.assertEquals(1, logic.delete(new UpdateCriteria<LogicSmokeUser>().eq("id", criteriaUser.getId())));
-        Assert.assertEquals("delete(criteria) 应写入 delete_time", Integer.valueOf(1), deletedOf(criteriaUser.getId()));
-        Assert.assertNotNull("delete(criteria) 应写入 delete_time", deleteTimeOf(criteriaUser.getId()));
+        Assertions.assertEquals(1, logic.delete(new UpdateCriteria<LogicSmokeUser>().eq("id", criteriaUser.getId())));
+        Assertions.assertEquals(Integer.valueOf(1), deletedOf(criteriaUser.getId()), "delete(criteria) 应写入 delete_time");
+        Assertions.assertNotNull(deleteTimeOf(criteriaUser.getId()), "delete(criteria) 应写入 delete_time");
 
-        Assert.assertEquals(1, logic.delete(new LambdaUpdateCriteria<LogicSmokeUser>()
+        Assertions.assertEquals(1, logic.delete(new LambdaUpdateCriteria<LogicSmokeUser>()
                 .eq(LogicSmokeUser::getId, lambdaUser.getId())));
-        Assert.assertEquals("delete(lambda) 应写入 delete_time", Integer.valueOf(1), deletedOf(lambdaUser.getId()));
-        Assert.assertNotNull("delete(lambda) 应写入 delete_time", deleteTimeOf(lambdaUser.getId()));
+        Assertions.assertEquals(Integer.valueOf(1), deletedOf(lambdaUser.getId()), "delete(lambda) 应写入 delete_time");
+        Assertions.assertNotNull(deleteTimeOf(lambdaUser.getId()), "delete(lambda) 应写入 delete_time");
     }
 
     @Test
@@ -556,10 +553,10 @@ public class MysqlRealDbSmokeTest {
         // updateByIds：非空字段批量更新，逻辑删除过滤生效
         LogicSmokeUser patch = new LogicSmokeUser();
         patch.setName("batch-renamed");
-        Assert.assertEquals(2, logic.updateByIds(Arrays.asList(a.getId(), b.getId()), patch));
-        Assert.assertEquals("batch-renamed", nameOfLogicRow(a.getId()));
-        Assert.assertEquals("batch-renamed", nameOfLogicRow(b.getId()));
-        Assert.assertEquals("batch-c", nameOfLogicRow(c.getId()));
+        Assertions.assertEquals(2, logic.updateByIds(Arrays.asList(a.getId(), b.getId()), patch));
+        Assertions.assertEquals("batch-renamed", nameOfLogicRow(a.getId()));
+        Assertions.assertEquals("batch-renamed", nameOfLogicRow(b.getId()));
+        Assertions.assertEquals("batch-c", nameOfLogicRow(c.getId()));
 
         // updateBatch JDBC_BATCH
         LogicSmokeUser la = logic.selectById(a.getId());
@@ -567,9 +564,9 @@ public class MysqlRealDbSmokeTest {
         la.setAge(101);
         lb.setAge(102);
         int[] jdbcResult = logic.updateBatch(Arrays.asList(la, lb), true, BatchMode.JDBC_BATCH);
-        Assert.assertEquals("[1, 1]", Arrays.toString(jdbcResult));
-        Assert.assertEquals(Integer.valueOf(101), ageOf(a.getId()));
-        Assert.assertEquals(Integer.valueOf(102), ageOf(b.getId()));
+        Assertions.assertEquals("[1, 1]", Arrays.toString(jdbcResult));
+        Assertions.assertEquals(Integer.valueOf(101), ageOf(a.getId()));
+        Assertions.assertEquals(Integer.valueOf(102), ageOf(b.getId()));
 
         // updateBatch MULTI_VALUE：逐实体执行，允许列集不同
         LogicSmokeUser ma = logic.selectById(a.getId());
@@ -578,18 +575,18 @@ public class MysqlRealDbSmokeTest {
         ma.setAge(103);
         mb.setAge(104);
         int[] multiResult = logic.updateBatch(Arrays.asList(ma, mb), true, BatchMode.MULTI_VALUE);
-        Assert.assertEquals("[1, 1]", Arrays.toString(multiResult));
-        Assert.assertEquals("batch-a-updated", nameOfLogicRow(a.getId()));
-        Assert.assertEquals("batch-renamed", nameOfLogicRow(b.getId()));
-        Assert.assertEquals(Integer.valueOf(103), ageOf(a.getId()));
-        Assert.assertEquals(Integer.valueOf(104), ageOf(b.getId()));
+        Assertions.assertEquals("[1, 1]", Arrays.toString(multiResult));
+        Assertions.assertEquals("batch-a-updated", nameOfLogicRow(a.getId()));
+        Assertions.assertEquals("batch-renamed", nameOfLogicRow(b.getId()));
+        Assertions.assertEquals(Integer.valueOf(103), ageOf(a.getId()));
+        Assertions.assertEquals(Integer.valueOf(104), ageOf(b.getId()));
 
         // 主键未命中返回 0，不抛异常
         LogicSmokeUser missing = new LogicSmokeUser();
         missing.setId(-999999L);
         missing.setAge(105);
         int[] missingResult = logic.updateBatch(Collections.singletonList(missing), true, BatchMode.JDBC_BATCH);
-        Assert.assertEquals("[0]", Arrays.toString(missingResult));
+        Assertions.assertEquals("[0]", Arrays.toString(missingResult));
 
         // deleteBatch：提取主键走 deleteByIds，逻辑删除 + delete_time
         List<LogicSmokeUser> toDelete = new ArrayList<>();
@@ -598,12 +595,12 @@ public class MysqlRealDbSmokeTest {
             e.setId(id);
             toDelete.add(e);
         }
-        Assert.assertEquals(3, logic.deleteBatch(toDelete));
-        Assert.assertEquals("deleted=1", Integer.valueOf(1), deletedOf(a.getId()));
-        Assert.assertEquals("deleted=1", Integer.valueOf(1), deletedOf(b.getId()));
-        Assert.assertEquals("deleted=1", Integer.valueOf(1), deletedOf(c.getId()));
-        Assert.assertNotNull(deleteTimeOf(a.getId()));
-        Assert.assertNull(logic.selectById(a.getId()));
+        Assertions.assertEquals(3, logic.deleteBatch(toDelete));
+        Assertions.assertEquals(Integer.valueOf(1), deletedOf(a.getId()), "deleted=1");
+        Assertions.assertEquals(Integer.valueOf(1), deletedOf(b.getId()), "deleted=1");
+        Assertions.assertEquals(Integer.valueOf(1), deletedOf(c.getId()), "deleted=1");
+        Assertions.assertNotNull(deleteTimeOf(a.getId()));
+        Assertions.assertNull(logic.selectById(a.getId()));
     }
 
     private static String nameOfLogicRow(Long id) {

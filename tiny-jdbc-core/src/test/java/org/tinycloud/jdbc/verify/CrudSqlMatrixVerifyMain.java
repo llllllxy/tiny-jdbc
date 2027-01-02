@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.tinycloud.jdbc.annotation.*;
 import org.tinycloud.jdbc.config.TinyJdbcRuntime;
@@ -12,9 +12,9 @@ import org.tinycloud.jdbc.support.*;
 import java.time.LocalDateTime;
 import java.util.*;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * 50 场景 CRUD SQL 矩阵：逐条精确断言 SQL 文本、参数顺序与保护行为，并打印实际输出供人工复核。
@@ -86,11 +86,10 @@ public class CrudSqlMatrixVerifyMain {
 
     static void emit(int no, String group, String name, SqlProvider p, String expectedSql, List<?> expectedParams) {
         if (expectedSql != null) {
-            assertEquals("场景 " + no + " SQL 不匹配", expectedSql, p.getSql());
+            assertEquals(expectedSql, p.getSql(), "场景 " + no + " SQL 不匹配");
         }
         if (expectedParams != null) {
-            assertTrue("场景 " + no + " 参数不匹配，实际=" + p.getParameters(),
-                    paramsMatch(p.getParameters(), expectedParams));
+            assertTrue(paramsMatch(p.getParameters(), expectedParams), "场景 " + no + " 参数不匹配，实际=" + p.getParameters());
         }
         System.out.println(String.format("%02d | %-10s | %-42s | OK\n   SQL    : %s\n   PARAMS : %s",
                 no, group, name, p.getSql(), p.getParameters()));
@@ -111,11 +110,10 @@ public class CrudSqlMatrixVerifyMain {
     }
 
     static void emitBatch(int no, String name, BatchInsertSql b, List<String> expectedCols, List<Object[]> expectedRows) {
-        assertEquals("场景 " + no + " 列集不匹配", expectedCols, b.getColumns());
-        assertEquals("场景 " + no + " 行数不匹配", expectedRows.size(), b.getRows().size());
+        assertEquals(expectedCols, b.getColumns(), "场景 " + no + " 列集不匹配");
+        assertEquals(expectedRows.size(), b.getRows().size(), "场景 " + no + " 行数不匹配");
         for (int i = 0; i < expectedRows.size(); i++) {
-            assertTrue("场景 " + no + " 第 " + i + " 行不匹配",
-                    Arrays.equals(expectedRows.get(i), b.getRows().get(i)));
+            assertTrue(Arrays.equals(expectedRows.get(i), b.getRows().get(i)), "场景 " + no + " 第 " + i + " 行不匹配");
         }
         System.out.println(String.format("%02d | %-10s | %-42s | OK\n   COLS   : %s\n   ROWS   : %s",
                 no, "batch", name, b.getColumns(), Arrays.deepToString(b.getRows().toArray())));
@@ -126,8 +124,7 @@ public class CrudSqlMatrixVerifyMain {
             r.run();
             fail("场景 " + no + " 应抛出异常");
         } catch (Exception e) {
-            assertTrue("场景 " + no + " 异常信息不匹配: " + e.getMessage(),
-                    e.getMessage() != null && e.getMessage().contains(expectMessage));
+            assertTrue(e.getMessage() != null && e.getMessage().contains(expectMessage), "场景 " + no + " 异常信息不匹配: " + e.getMessage());
             System.out.println(String.format("%02d | %-10s | %-42s | OK (%s)",
                     no, group, name, e.getMessage()));
         }
@@ -208,15 +205,15 @@ public class CrudSqlMatrixVerifyMain {
         SqlProvider p21 = SqlAssembler.buildInsertSql(lw, true, JDBC, RUNTIME);
         emit(21, "logic-write", "insert 写 notDeleteValue 并回写实体", p21,
             "INSERT INTO t_logic (id,user_name,age,status,deleted) VALUES (?,?,?,?,?)", Arrays.asList(1L,"alice",20,1,0));
-        assertEquals("场景 21 实体应回写未删除值", Integer.valueOf(0), lw.getDeleted());
+        assertEquals(Integer.valueOf(0), lw.getDeleted(), "场景 21 实体应回写未删除值");
 
         LogicUser lb1 = logic(1L, "a", 20, 1, null), lb2 = logic(2L, "b", 21, 1, 1);
         BatchInsertSql p22 = SqlAssembler.buildBatchInsert(Arrays.asList(lb1, lb2), true, JDBC, RUNTIME);
         emitBatch(22, "batchInsert 写 notDeleteValue 并回写实体",
             p22, Arrays.asList("id","user_name","age","status","deleted"),
             Arrays.asList(new Object[]{1L,"a",20,1,0}, new Object[]{2L,"b",21,1,0}));
-        assertEquals("场景 22 首实体应回写未删除值", Integer.valueOf(0), lb1.getDeleted());
-        assertEquals("场景 22 次实体应回写未删除值", Integer.valueOf(0), lb2.getDeleted());
+        assertEquals(Integer.valueOf(0), lb1.getDeleted(), "场景 22 首实体应回写未删除值");
+        assertEquals(Integer.valueOf(0), lb2.getDeleted(), "场景 22 次实体应回写未删除值");
 
         emit(23, "logic-read", "selectById 自动过滤",
             SqlAssembler.buildSelectByIdSql(1L, LogicUser.class),

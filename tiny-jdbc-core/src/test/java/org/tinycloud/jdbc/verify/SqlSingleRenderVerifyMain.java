@@ -1,13 +1,13 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.sql.SQL;
 import org.tinycloud.jdbc.support.SqlProvider;
 
 import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * 无状态单次渲染测试：验证 {@link SQL#toSqlProvider()} 与 toSql() / getParameters() 结果一致，
@@ -47,7 +47,7 @@ public class SqlSingleRenderVerifyMain {
                 .select().where(c -> c.eq("status", 1));
         List<Object> params = sql.toSqlProvider().getParameters();
         params.clear();
-        assertEquals("每次调用应返回独立的参数列表", Arrays.asList(1), sql.toSqlProvider().getParameters());
+        assertEquals(Arrays.asList(1), sql.toSqlProvider().getParameters(), "每次调用应返回独立的参数列表");
     }
 
     @Test

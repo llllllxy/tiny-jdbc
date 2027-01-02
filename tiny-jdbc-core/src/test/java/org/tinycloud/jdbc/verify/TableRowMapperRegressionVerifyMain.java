@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.util.TableRowMapper;
 
 import java.lang.reflect.InvocationHandler;
@@ -11,8 +11,8 @@ import java.sql.ResultSetMetaData;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * <p>
@@ -66,11 +66,10 @@ public class TableRowMapperRegressionVerifyMain {
 
         Demo demo = new TableRowMapper<>(Demo.class).mapRow(rs, 0);
 
-        assertNotNull("应能把 Timestamp 转换为 LocalDateTime（依赖注入的 ConversionService）",
-                demo.getCreateTime());
-        assertNotNull("byte[] 字段（BLOB 列）应能映射", demo.getPhoto());
-        assertEquals("byte[] 内容应完整", 3, demo.getPhoto().length);
-        assertEquals("字符串字段应正常映射", "hello", demo.getName());
+        assertNotNull(demo.getCreateTime(), "应能把 Timestamp 转换为 LocalDateTime（依赖注入的 ConversionService）");
+        assertNotNull(demo.getPhoto(), "byte[] 字段（BLOB 列）应能映射");
+        assertEquals(3, demo.getPhoto().length, "byte[] 内容应完整");
+        assertEquals("hello", demo.getName(), "字符串字段应正常映射");
     }
 
     /** 用 JDK 动态代理构造一个只包含指定列与值的 ResultSet（覆盖 TableRowMapper 用到的 getMetaData/getObject/getBytes/getString/wasNull）。 */

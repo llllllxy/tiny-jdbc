@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.codegen;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.codegen.config.CodegenConfig;
 import org.tinycloud.jdbc.codegen.config.DataSourceConfig;
 import org.tinycloud.jdbc.codegen.config.PackageConfig;
@@ -16,9 +16,9 @@ import java.sql.ResultSet;
 import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * 代码生成器配置与元数据边界测试：JDBC 通配符转义、表过滤、主键校验。
@@ -61,7 +61,7 @@ public class CodegenConfigBoundaryTest {
                 this.table("sys_user", 1), this.table("sys_log", 1), this.table("sys_temp", 1));
         @SuppressWarnings("unchecked")
         List<TableMeta> result = (List<TableMeta>) filter.invoke(generator, input);
-        assertEquals("未配置 includeTables 时应保留全部非排除表", 1, result.size());
+        assertEquals(1, result.size(), "未配置 includeTables 时应保留全部非排除表");
         assertEquals("sys_user", result.get(0).getTableName());
     }
 
@@ -125,6 +125,6 @@ public class CodegenConfigBoundaryTest {
         List<ColumnMeta> columns = (List<ColumnMeta>) getColumns.invoke(meta, metaData, null, null, "t_user_100%");
 
         assertTrue(columns.isEmpty());
-        assertEquals("表名中的 _ 与 % 必须按 JDBC escape 转义", "t\\_user\\_100\\%", capturedPattern[0]);
+        assertEquals("t\\_user\\_100\\%", capturedPattern[0], "表名中的 _ 与 % 必须按 JDBC escape 转义");
     }
 }

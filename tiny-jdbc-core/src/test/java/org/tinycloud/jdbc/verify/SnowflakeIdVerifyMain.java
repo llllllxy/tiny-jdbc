@@ -1,6 +1,6 @@
 package org.tinycloud.jdbc.verify;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.tinycloud.jdbc.id.SnowflakeId;
 
 import java.util.Collections;
@@ -12,9 +12,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * SnowflakeId 的测试：parseIdTimestamp 无符号右移、节点 ID 边界校验。
@@ -29,7 +29,7 @@ public class SnowflakeIdVerifyMain {
         // 超出 41 位时间范围，左移 22 位后占用符号位，ID 变为负数
         long ts = TWEPOCH + (1L << 41);
         long id = ((ts - TWEPOCH) << 22) | 1L;
-        assertTrue("id should be negative for out-of-range timestamp", id < 0);
+        assertTrue(id < 0, "id should be negative for out-of-range timestamp");
         assertEquals(ts, SnowflakeId.parseIdTimestamp(id));
     }
 
@@ -76,6 +76,6 @@ public class SnowflakeIdVerifyMain {
         } finally {
             pool.shutdownNow();
         }
-        assertEquals("并发生成的雪花 ID 必须全部唯一", threadCount * perThread, ids.size());
+        assertEquals(threadCount * perThread, ids.size(), "并发生成的雪花 ID 必须全部唯一");
     }
 }
