@@ -12,9 +12,9 @@
 
 | 维度 | 内容 |
 |------|------|
-| 新增特性 | `updateByIds` / `updateBatch` / `deleteBatch` 批量更新与批量删除 API |
-| 兼容性 | ✅ 完全兼容，仅新增接口方法与 `SqlAssembler.buildUpdateByIdsSql`，不修改已有公共方法签名与语义 |
-| 测试 | 新增 `BatchUpdateDeleteVerifyMain`（7 项）、`ExampleBatchUpdateDeleteTest`（4 项 H2）、`ExampleMysqlModeBatchSmokeTest`（2 项 H2 MySQL 模式）；`MysqlRealDbSmokeTest` 新增 `test22`（21→22 项） |
+| 新增特性 | `updateByIds` / `updateBatch` / `deleteBatch` 批量更新与批量删除 API；新增 `tiny-jdbc-boot3-starter`（Spring Boot 3.x / Java 17）与 `tiny-jdbc-boot4-starter`（Spring Boot 4.x / Java 17）starter 模块 |
+| 兼容性 | ✅ 完全兼容，仅新增接口方法、`SqlAssembler.buildUpdateByIdsSql` 与两个新 starter 模块，不修改已有公共方法签名与语义 |
+| 测试 | 新增 `BatchUpdateDeleteVerifyMain`（7 项）、`ExampleBatchUpdateDeleteTest`（4 项 H2）、`ExampleMysqlModeBatchSmokeTest`（2 项 H2 MySQL 模式）；`MysqlRealDbSmokeTest` 新增 `test22`（21→22 项）；新增 `TinyJdbcBoot3AutoConfigurationTest` / `TinyJdbcBoot4AutoConfigurationTest`（各 6 项，分别运行于 Boot 3.5.x / 4.1.x 真依赖下）；新增 `Example3FeatureMatrixTest` / `Example4FeatureMatrixTest`（各 8 项）与 `Example3StartupTest` / `Example4StartupTest`（各 1 项） |
 
 ### 新增特性
 
@@ -32,6 +32,39 @@
 - **`deleteBatch(Collection<T> entities)`**：提取各实体主键后等价于 `deleteByIds(ids)`；逻辑删除实体转单条 UPDATE 并写 `delete_time`，
   物理删除执行单条 DELETE；只使用主键，不将其它字段作为条件；含 null 实体 / null 主键抛异常；不提供内部事务边界。
 - **`SqlAssembler.buildUpdateByIdsSql(Class<?>, List<Object>, Object)`**：公开的 SQL 组装入口，便于单测与自定义执行。
+- **新增 `tiny-jdbc-boot3-starter` / `tiny-jdbc-boot4-starter` 模块**：按 Spring Boot 版本分线的 starter 坐标。
+  - `tiny-jdbc-boot3-starter`：基于 Spring Boot 3.5.x 编译验证（`spring-boot-dependencies` 3.x BOM），Java 17+；
+  - `tiny-jdbc-boot4-starter`：基于 Spring Boot 4.1.x 编译验证（Boot 4 模块化设计，`JdbcTemplateAutoConfiguration`
+    已迁移至 `spring-boot-jdbc` 模块，自动配置以 `afterName` 字符串声明顺序，不编译期绑死包名），Java 17+；
+  - 两个模块均自带 `ApplicationContextRunner` 自动配置测试（各 6 项，H2 真执行），
+    在构建期持续验证 tiny-jdbc 对 Boot 3 / Boot 4 的兼容性；
+  - 业务实现全部复用 `tiny-jdbc-core`，Properties / AutoConfiguration 在各 starter 线独立维护（需同步修改）；
+- **测试框架统一迁移至 JUnit 5（Jupiter）**：此前仓库为混用状态（`tiny-jdbc-example` 已用 Jupiter，其余模块用 JUnit 4），现全仓库 60 个测试文件统一为 Jupiter，无 JUnit 4 残留。
+  - 依赖：7 个模块的 `junit:junit` 换为 `org.junit.jupiter:junit-jupiter`，版本由各线 Boot BOM 管理——
+    Java 8 模块（core / boot-starter / codegen / example）为 **5.8.2**、boot3 线为 **5.12.2**、boot4 线为 **6.0.3**
+    （JUnit 6 要求 Java 17，仅用于本身即 Java 17 的模块）；同一套 Jupiter API 跨这三个版本编译运行均已实测通过。
+  - 迁移内容：`@Test` / `Assert` / `Assume` 换为 Jupiter 对应类型；`@Before`/`@After`/`@BeforeClass`/`@AfterClass`
+    换为 `@BeforeEach`/`@AfterEach`/`@BeforeAll`/`@AfterAll`；**187 处断言的 message 参数由首位移到末位**
+    （Jupiter 与 JUnit 4 的参数顺序相反），`Assumptions.assumeTrue` 同步调整。
+  - 计数口径变化：core 由「263 项含 1 skip」变为「262 项 + 冒烟类整体 aborted」。原因是 JUnit 5 下
+    `@BeforeAll` 内 `Assumptions` 失败会使整个测试类 aborted（surefire 显示 `Tests run: 0`），
+    而 JUnit 4 记为 1 个类级 skip；**真实执行的方法数不变**，开启 `-Dtinyjdbc.smoke=true` 后冒烟 22 项仍全部执行通过。
+- **新增 `tiny-jdbc-example3` / `tiny-jdbc-example4` 启动验证模块**：以真实 `SpringApplication.run` 启动方式
+  分别验证 `tiny-jdbc-boot3-starter`（Boot 3.5.16 + Dragonwell 17）/ `tiny-jdbc-boot4-starter`（Boot 4.1.4 + Dragonwell 21）
+  的自动配置装配与 H2 真实 CRUD（含自增主键回写——core 内存单测无法覆盖的行为）。
+  - `Example3StartupTest` / `Example4StartupTest`（各 1 项）：启动 + 基础 CRUD；
+  - `Example3FeatureMatrixTest` / `Example4FeatureMatrixTest`（各 8 项）：覆盖 Spring 5→6/7 最易出现差异的
+    类型转换链路（`TableRowMapper` 依赖 `BeanWrapperImpl` + `DefaultConversionService`）——`BigDecimal` / `LocalDateTime` 往返，
+    以及条件构造器与 count、分页方言真实执行、`batchInsert` 两种 `BatchMode`、`updateByIds` / `updateBatch`、
+    逻辑删除写入 `deleted` 与 `delete_time`、`deleteBatch`、SQL 构造器 `logicDelete()` 边界；
+  - 两个示例模块与既有 `tiny-jdbc-example` 一致配置为**不发布**（跳过 deploy / source / javadoc / gpg / central-publishing）。
+- **根 pom 移除 `slf4j-api` 的显式版本锁定（修复项）**：原先锁定的 1.7.36 是冗余的（Boot 2.7.18 BOM 自身即管理该版本），
+  但会压过子模块的 Boot 3/4 BOM import，导致继承父 pom 的 Java 17 模块 Logback 无法启动。
+  移除后 Boot 2 线版本不变（仍由 BOM 管理 1.7.36），Boot 3/4 线由各自 BOM 管理（2.0.x），无需任何模块单独覆盖。
+  注意：`dependencyManagement` 不随依赖传递，外部使用者不受此问题影响；此修复只影响本仓库 reactor 内模块。
+  注意：`dependencyManagement` 不随依赖传递，外部使用者不受此问题影响；此修复只影响本仓库 reactor 内模块。
+  - 构建约定：两个模块以 `release 17` 编译，仅在 JDK 17+ 构建时由父 pom 的 `jdk17-plus` profile 纳入 reactor，
+    JDK 8 日常构建自动跳过；发布时使用 JDK 17+ 执行 `mvn deploy` 可与既有模块同 `${revision}` 齐发。
 
 ### 用法边界与已知限制
 

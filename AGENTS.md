@@ -26,7 +26,10 @@
 
 - **Java 8**（`maven.compiler.source/target=8`）：禁用 `record`、`var`、`List.of`、`instanceof` 模式匹配等 9+ 语法。
 - **Spring Framework 5.3.x / Spring Boot 2.7.x**：新增 API 不得抬高依赖基线。
-- **测试用 JUnit 4**（`org.junit.Test`），不要引入 JUnit 5。
+- **例外——`tiny-jdbc-boot3-starter` / `tiny-jdbc-boot4-starter`（及 `tiny-jdbc-example3` / `tiny-jdbc-example4` 启动验证模块）**：Java 17 模块（`maven.compiler.release=17`），分别基于 Boot 3.5.x / 4.1.x BOM 编译验证；仅 JDK 17+ 构建时由父 pom `jdk17-plus` profile 纳入 reactor。两条线的 `TinyJdbcProperties` / `TinyJdbcAutoConfiguration` 与 Boot 2 线独立维护，**新增配置项或 Bean 时必须三线同步修改**。
+- **测试用 JUnit 5（Jupiter，`org.junit.jupiter.api.Test`）**，不再使用 JUnit 4。版本由各线 Boot BOM 管理：Java 8 模块为 5.8.2、boot3 线为 5.12.2、boot4 线为 6.0.3（JUnit 6 要求 Java 17，仅用于本身即 Java 17 的模块）。同一套 Jupiter API 可跨这三个版本编译运行。
+- **断言参数顺序（高发错误区）**：Jupiter 的 message 在**最后一个**参数——`assertEquals(expected, actual, message)`、`assertTrue(condition, message)`、`assertNotNull(object, message)`，与 JUnit 4 的 message 在首位相反；`Assumptions.assumeTrue(condition, message)` 同理。
+- **生命周期注解**：`@BeforeEach` / `@AfterEach`（实例方法）、`@BeforeAll` / `@AfterAll`（必须 static）；跳过用 `@Disabled`，条件跳过用 `Assumptions`。注意 `@BeforeAll` 中的 `Assumptions` 失败会使整个测试类 aborted（surefire 显示 `Tests run: 0`），与 JUnit 4 记 1 个 skip 的口径不同。
 - **不新增第三方依赖**：先确认项目已有工具类能否满足（`util` 包下有大量自研工具）。
 - 2.0.x 版本内**不得破坏公共 API**：不改已有方法签名与语义，不删除已发布的公开类型；确需破坏性变更时，必须先与维护者确认并写入 `CHANGELOG.md` 的「破坏性变更」。
 

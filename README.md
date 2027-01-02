@@ -40,13 +40,38 @@
 
 ### 引入Maven依赖
 
+按 Spring Boot 版本选择对应 starter，三者使用同一 `tiny-jdbc.*` 配置项与同一套 core API：
+
+| Spring Boot 版本 | starter 坐标 | Java 要求 |
+|---|---|---|
+| 2.7.x（含 Boot 3 下直接使用） | `tiny-jdbc-boot-starter` | Java 8+ |
+| 3.x | `tiny-jdbc-boot3-starter` | Java 17+ |
+| 4.x | `tiny-jdbc-boot4-starter` | Java 17+ |
+
 ```xml
+<!-- Spring Boot 2.7.x -->
 <dependency>
   <groupId>top.lxyccc</groupId>
   <artifactId>tiny-jdbc-boot-starter</artifactId>
   <version>2.1.0</version>
 </dependency>
+
+<!-- Spring Boot 3.x -->
+<dependency>
+  <groupId>top.lxyccc</groupId>
+  <artifactId>tiny-jdbc-boot3-starter</artifactId>
+  <version>2.1.0</version>
+</dependency>
+
+<!-- Spring Boot 4.x -->
+<dependency>
+  <groupId>top.lxyccc</groupId>
+  <artifactId>tiny-jdbc-boot4-starter</artifactId>
+  <version>2.1.0</version>
+</dependency>
 ```
+
+> 说明：`tiny-jdbc-boot-starter` 本身也可以在 Boot 3 项目中正常使用（自动配置双注册 + Spring 5→6 API 兼容）；`tiny-jdbc-boot3-starter` / `tiny-jdbc-boot4-starter` 提供的是编译期对齐各自 Boot 基线、构建期持续验证兼容性的明确坐标。Boot 3 线基于 Boot 3.5.x 编译验证，Boot 4 线基于 Boot 4.1.x 编译验证。
 
 ### application.yml参数配置
 

@@ -2,7 +2,8 @@
 
 > 基线版本：`2.1.0`（当前 `master`）。本文件是后续版本的执行清单，按版本逐项推进，每完成一项勾选一项并同步 `CHANGELOG.md`。
 >
-> 版本红线见 `AGENTS.md`：2.0.x / 2.1.x 保持 **Java 8 + Spring Framework 5.3.x / Spring Boot 2.7.x**，不破坏已有公共 API；破坏性变更只允许出现在 `2.2.0`。
+> 版本红线见 `AGENTS.md`：core / boot-starter / codegen / example 保持 **Java 8 + Spring Framework 5.3.x / Spring Boot 2.7.x**，不破坏已有公共 API；
+> `tiny-jdbc-boot3-starter` / `tiny-jdbc-boot4-starter` 为 Java 17 模块（需 JDK 17+ 构建，见父 pom `jdk17-plus` profile），破坏性变更只允许出现在 `2.2.0`。
 
 ## 总览
 
@@ -10,8 +11,8 @@
 |---|---|---|---|---|
 | **2.0.5**（未单独发布，变更已并入 2.1.0） | 测试与验证补强 + 现有功能优化 | ✅ 完全兼容 | Java 8 / Boot 2.7 | starter 自动配置测试、codegen 配置测试、`SQL.toSqlProvider()` 无状态单次渲染、空目录清理 |
 | **2.1.0**（已发布：逻辑删除） | 逻辑删除 + 乐观锁 + 批量更新/删除增强 | ✅ 兼容新增（注解与新 API） | Java 8 / Boot 2.7 | `@LogicDelete`（已发布）、`updateByIds` / `updateBatch` / `deleteBatch`（已随 2.1.1 实现）、`@Version`（已撤回暂缓） |
-| **2.1.1**（未发布） | 批量更新 / 批量删除增强（乐观锁已撤回） | ✅ 兼容新增（新 API） | Java 8 / Boot 2.7 | `updateByIds` / `updateBatch` / `deleteBatch` |
-| **2.2.0** | Spring Boot 3 / Java 17 基线 | ❌ 破坏性（主版本） | Java 17 / Boot 3.x | `jakarta.*` 迁移、基线升级、2.x 遗留清理 |
+| **2.1.1**（未发布） | 批量更新 / 批量删除增强 + Boot 3 / Boot 4 starter 分线（乐观锁已撤回） | ✅ 兼容新增（新 API 与新模块） | Java 8 / Boot 2.7（boot3/boot4 模块为 Java 17 / Boot 3.5 / 4.1） | `updateByIds` / `updateBatch` / `deleteBatch`、`tiny-jdbc-boot3-starter`、`tiny-jdbc-boot4-starter` |
+| **2.2.0** | 触发条件驱动（暂缓） | ❌ 破坏性（主版本） | 待定 | 统一 `batchInsert` 返回值语义、遗留清理；全量基线升级仅在触发条件满足时启动 |
 
 ---
 
@@ -23,6 +24,7 @@
 
 - [x] **starter 自动配置测试（当前 2 main / 0 test，最高优先）**
   - 涉及：`tiny-jdbc-boot-starter/pom.xml`（新增 `spring-boot-test`、`spring-test`、`junit` 的 `test` scope 依赖，版本由 `spring-boot-dependencies` BOM 管理，不引入 JUnit 5）、新增 `tiny-jdbc-boot-starter/src/test/java/org/tinycloud/jdbc/TinyJdbcAutoConfigurationTest.java`
+    - 后续变更：2.1.1 已将全仓库测试统一迁移至 JUnit 5（Jupiter），此处的 JUnit 4 约定为当时事实，现已失效
   - 用 `ApplicationContextRunner` 覆盖：
     - 默认装配：`TinyJdbcRuntime` / `IPageHandle` / `JdbcTemplateHelper` / `StatInterceptor`（受 `sql-stat-enabled` 控制）
     - 用户自定义 `TinyJdbcRuntime`、`SqlInterceptor`、`MetaObjectHandler`、`IdGeneratorInterface`、`SnowflakeConfigInterface` 时 `@ConditionalOnMissingBean` 生效、不叠加
@@ -149,35 +151,49 @@
 
 ---
 
-## 三、2.2.0：Spring Boot 3 / Java 17 基线
+## 三、2.2.0：触发条件驱动（暂缓）
 
-**目标**：跟进生态基线，集中处理所有破坏性变更，独立大版本发布。
+> 2027-01-01 评估调整：原「Spring Boot 3 / Java 17 基线升级」的前提已不成立——
+> ① 代码库对 `javax.*` 的依赖仅有 JDK 自带的 `javax.sql.DataSource`，不在 jakarta 迁移范围内，迁移工作量趋近于零；
+> ② 现有 `tiny-jdbc-boot-starter`（spring.factories + imports 双注册 + Spring 5→6→7 核心 API 稳定）在 Boot 3 / Java 17+ 项目中可直接使用；
+> ③ Boot 3 / Boot 4 的分线需求已由 2.1.1 交付的 `tiny-jdbc-boot3-starter` / `tiny-jdbc-boot4-starter` 承接。
+> 因此 2.2.0 不再是"基线升级"版本，改为触发条件驱动的暂缓项，集中处理与基线无关的设计债与清理。
 
-### 3.1 基线升级
+### 触发条件（满足其一再启动完整基线升级）
 
-- [ ] 根 `pom.xml`：`revision` → `2.2.0`、`maven.compiler.source/target` → `17`、`springboot.version` → `3.x`、`springframework.version` → `6.x`
-- [ ] 依赖坐标迁移：`javax.sql.DataSource` → `jakarta.sql.DataSource`、`javax.annotation` → `jakarta.annotation`；核对 `spring.factories` 迁移为仅 `AutoConfiguration.imports`
-- [ ] `p6spy`、`freemarker`、`slf4j`、`h2`、`mysql-connector-j` 版本随 Boot 3 BOM 对齐
-- [ ] 代码语法中禁用项解除（`var` / `record` 等可按需使用，但不强制重写既有代码）
+- 用户反馈 Boot 3 / Boot 4 / Java 17+ 环境下出现实际兼容问题；
+- 需要使用 Spring 6/7 独有能力实现功能；
+- Java 8 生态萎缩到不值得保留维护线。
 
-### 3.2 遗留清理与破坏性变更
+### 3.1 已随 2.1.1 交付（本节保留记录）
 
-- [ ] 统一 `batchInsert` 的 `int[]` 返回值语义（消除 `JDBC_BATCH` 与 `MULTI_VALUE` 的差异，或明确拆分为两种返回类型）
+- [x] **`tiny-jdbc-boot3-starter`**：Spring Boot 3.5.x 编译验证，`release 17`，自带 `ApplicationContextRunner` 装配测试（6 项）
+- [x] **`tiny-jdbc-boot4-starter`**：Spring Boot 4.1.x 编译验证，`release 17`，v4 自动配置以 `afterName` 字符串声明顺序
+  （Boot 4 将 `JdbcTemplateAutoConfiguration` 迁移至 `spring-boot-jdbc` 模块的 `org.springframework.boot.jdbc.autoconfigure` 包），
+  自带装配测试（6 项）
+- [x] **JDK 条件构建**：父 pom `jdk17-plus` profile（`<jdk>[17,)</jdk>` 激活），JDK 8 日常构建自动跳过新模块，发布用 JDK 17+ 一次 `deploy` 齐发
+- [x] **`tiny-jdbc-example3` / `tiny-jdbc-example4` 启动验证模块**：真实 `SpringApplication.run` 启动 + H2 CRUD 冒烟
+  （Boot 3.5.16 + Dragonwell 17 / Boot 4.1.4 + Dragonwell 21 均验证通过）；
+  另有功能矩阵测试各 8 项，覆盖 `BigDecimal` / `LocalDateTime` 类型转换（`TableRowMapper` + `DefaultConversionService`）、
+  criteria 与 count、分页方言真实执行、`batchInsert` 两种模式、`updateByIds` / `updateBatch` / `deleteBatch`、
+  逻辑删除与 `delete_time`、SQL 构造器 `logicDelete()` 边界；两个模块配置为不发布（同既有 example）
+- [x] **根 pom 移除 `slf4j-api` 显式版本锁定**：该锁定冗余（Boot 2.7.18 BOM 即管理 1.7.36）且会压过子模块的
+  Boot 3/4 BOM import 致 Logback 无法启动；移除后 Boot 2 线版本不变，Boot 3/4 线由各自 BOM 管理 2.0.x。
+  `dependencyManagement` 不随依赖传递，外部使用者不受影响
+
+### 3.2 与基线无关、可先行处理的设计债
+
+- [ ] 统一 `batchInsert` 的 `int[]` 返回值语义（消除 `JDBC_BATCH` 与 `MULTI_VALUE` 的差异，或明确拆分为两种返回类型）——真实设计债，不依赖任何升级
 - [ ] 清理 2.0.x / 2.1.x 标记 `@Deprecated` 的兼容桥接与过时类型
-- [ ] 复核 `AGENTS.md` 的项目约定（Java 8 红线、JUnit 4、Spring Boot 2.7）并整体改写为 2.2.0 基线
+- [ ] 三条 starter 线的 `TinyJdbcProperties` / `TinyJdbcAutoConfiguration` 同步维护约定写入 `AGENTS.md`
+
+### 3.3 若触发完整基线升级（破坏性，主版本）
+
+- [ ] 决策单线切换 or 双分支（2.x 保 Java 8 维护线 + 3.x 主线，参考 mybatis-spring-boot / mybatis-flex 做法）
+- [ ] 统一 `batchInsert` 返回值语义（破坏性变更窗口）
+- [ ] 清理 `@Deprecated` 兼容桥接；复核并改写 `AGENTS.md` 基线约定
 - [ ] `CHANGELOG.md` 单列「⚠️ 破坏性变更（升级必读）」与升级检查清单
-
-### 3.3 测试与文档
-
-- [ ] 全 reactor 在 Java 17 下 `mvn clean test` 通过
-- [ ] `tiny-jdbc-example` 升级到 Boot 3 / Java 17，H2 与 MySQL profile 均验证
-- [ ] README 版本要求、快速开始、示例工程章节同步更新
-- [ ] 打 tag `v2.2.0` 并完成发布检查
-
-### 2.2.0 验收标准
-
-- [ ] 无任何 `javax.*` 残留
-- [ ] 全 reactor 测试通过，破坏性变更全部写入 CHANGELOG 与升级检查清单
+- [ ] 全 reactor 在新基线下 `mvn clean test` 通过；README 版本要求同步；打 tag 发布
 
 ---
 
